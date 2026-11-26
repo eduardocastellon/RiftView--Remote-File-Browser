@@ -80,6 +80,23 @@ pub struct Config {
     /// a slow mobile connection can take a while.
     pub chunk_upload_timeout_secs: u64,
 
+    /// How long a folder listing may be reused, in seconds, as long as the
+    /// folder hasn't changed. Saves re-reading big folders for every page.
+    /// `0` turns the cache off.
+    pub listing_cache_secs: u64,
+
+    /// Live-update WebSockets (`/api/events`) one device may have open at
+    /// once. Opening one more closes that device's oldest.
+    pub max_event_connections_per_device: usize,
+
+    /// Most disk space, in bytes, for saved previews (in the data folder's
+    /// `previews/`). When it's full, the least recently used are deleted.
+    pub preview_cache_bytes: u64,
+
+    /// Previews made at the same time across all devices. Extra preview
+    /// requests wait their turn (up to `request_timeout_secs`).
+    pub max_concurrent_previews: usize,
+
     /// **Tests only:** where deleted items go instead of the system Trash.
     /// Not read from or written to `config.json`: on a real host, deletes
     /// always go to the disk's Trash.
@@ -107,6 +124,10 @@ impl Default for Config {
             max_uploads_total: 32,
             upload_expiry_secs: 24 * 60 * 60,
             chunk_upload_timeout_secs: 5 * 60,
+            listing_cache_secs: 30,
+            max_event_connections_per_device: 2,
+            preview_cache_bytes: 1024 * 1024 * 1024, // 1 GiB
+            max_concurrent_previews: 4,
             trash_for_tests: None,
         }
     }

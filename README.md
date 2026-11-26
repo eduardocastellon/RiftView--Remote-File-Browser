@@ -2,7 +2,18 @@
 
 A self-hosted Rust service that lets your paired devices browse and download folders you choose to share. It runs on your computer and is reached over your LAN or any VPN you like (Tailscale, Radmin, Hamachi…). No cloud service involved. See [planning.md](planning.md) for the full specification.
 
-> **Status:** phases 1–6 are done: secure filesystem layer, read API, HTTPS, device pairing, login and permissions, the download engine (streaming, resume with `ETag`/`If-Range`, SHA-256 verification, transfer limits), resumable chunked uploads, and file management (rename, move, new folder, delete to the Trash). Cross-platform packaging (phase 8) is next.
+> **Status:** phases 1–6 are done: secure filesystem layer, read API, HTTPS, device pairing, login and permissions, the download engine (streaming, resume with `ETag`/`If-Range`, SHA-256 verification, transfer limits), resumable chunked uploads, file management (rename, move, new folder, delete to the Trash), live folder updates over a WebSocket, and previews (smaller full-screen pictures, cached on disk). Cross-platform packaging (phase 8) is next.
+
+## Requirements
+
+Rust (stable) and **libheif** (HEIC/AVIF previews), which RiftView links to:
+
+| OS | Install |
+|---|---|
+| macOS | `brew install libheif` |
+| Debian / Ubuntu | `sudo apt install libheif-dev` (needs libheif 1.17 or newer) |
+| Fedora | `sudo dnf install libheif-devel` |
+| Windows | `vcpkg install libheif` |
 
 ## Quick start
 
@@ -36,6 +47,8 @@ cargo run -- info                             # addresses and certificate pin
 - **Admin API:** loopback only, and it also needs the token in `<data dir>/admin_token`, which only your OS user can read.
 - **Storage:** shares, devices, device permissions and unfinished uploads live in a SQLite database, `riftview.db`, in the data folder. Settings and secrets stay as files.
 - **Deletes** always go to the Trash of the disk the item is on, so the host user can put things back. Only a disk with no Trash at all gets a permanent delete; any other Trash problem deletes nothing. **Moves between disks** run as background jobs: copy under a hidden name, then delete the original only once the copy is complete.
+- **Live updates:** devices keep a WebSocket open (`/api/events`) and say which folders are on screen. When anything changes in one (Finder on the host, another device, or the device itself), the host sends `{"type":"changed","share_id":…,"path":…}` and the device re-fetches that folder. The host watches a share's folder on disk (FSEvents on macOS) only while some device is watching a folder in it.
+- **Previews:** `GET /api/files/{id}/preview?size=1024|2048` returns a small JPEG (PNG if the picture uses transparency) instead of the full original. On macOS QuickLook makes them (photos incl. HEIC and RAW, video frames, PDFs, Office/iWork documents); if it can't, and on Linux/Windows, built-in decoders do (JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC/AVIF via libheif, cover art in audio files). Finished previews are kept in `<data dir>/previews/` (1 GiB, least recently used removed) and carry an `ETag`, so devices can keep them and revalidate with a `304`. Listings mark files with previews as `"preview": true`.
 - **Uploads:** partial data is written to a hidden `.riftview-upload-<id>.part` file in the target folder, so finishing is an instant rename on the same disk. Devices never see these files.
 
 Client developers: the exact protocol is in [docs/auth-protocol.md](docs/auth-protocol.md).
@@ -56,6 +69,10 @@ Client developers: the exact protocol is in [docs/auth-protocol.md](docs/auth-pr
 | `max_uploads_per_device`, `max_uploads_total` | `4`, `32` | Unfinished uploads open at once. |
 | `upload_expiry_secs` | `86400` (24 h) | Unfinished uploads with no new chunk for this long are deleted. |
 | `chunk_upload_timeout_secs` | `300` | Time allowed to receive one upload chunk. |
+| `listing_cache_secs` | `30` | How long a folder listing is reused while the folder is unchanged (pages of big folders don't re-read it). `0` = off. |
+| `max_event_connections_per_device` | `2` | Live-update WebSockets one device may keep open; a new one closes its oldest. |
+| `preview_cache_bytes` | `1073741824` (1 GiB) | Disk space for saved previews; least recently used are deleted when full. |
+| `max_concurrent_previews` | `4` | Previews made at once; extra requests wait their turn. |
 | `max_list_limit`, `max_dir_entries`, `request_timeout_secs`, `max_request_body_bytes` | | Resource limits |
 
 Environment overrides: `RIFTVIEW_DATA_DIR`, `RIFTVIEW_BIND`, `RUST_LOG`.
@@ -68,6 +85,7 @@ Data folder (owner-only permissions):
 | `config.json` | Settings above |
 | `admin_token` | Secret for the admin API |
 | `tls/` | Self-signed certificate and its private key |
+| `previews/` | Saved previews (safe to delete; they're made again when needed) |
 
 
 | OS | Path |
@@ -90,6 +108,7 @@ Data folder (owner-only permissions):
 | GET | `/api/shares/{id}/files?path=&sort=&order=&offset=&limit=` | `browse` |
 | GET | `/api/files/{id}` | `browse` |
 | GET | `/api/files/{id}/download` (supports `Range` + `If-Range`, sends `ETag`) | `read` |
+| GET | `/api/files/{id}/preview?size=1024\|2048` → JPEG/PNG (`ETag`, `If-None-Match` → `304`; `415` if no preview) | `read` |
 | GET | `/api/files/{id}/hash` → `{sha256, size, etag}` (no request timeout; cached) | `read` |
 | POST | `/api/transfers` (start an upload) | `upload` + writable share |
 | GET | `/api/transfers`, `/api/transfers/{id}` (my unfinished uploads, progress) | `upload` |
@@ -101,6 +120,7 @@ Data folder (owner-only permissions):
 | POST | `/api/shares/{id}/directories` `{path, name}` (new folder) | `upload` + writable share |
 | DELETE | `/api/files/{id}` (file or whole folder) → `{deleted: "trash"\|"permanent"}` | `delete` + writable share |
 | GET, DELETE | `/api/jobs/{id}` (move job progress / cancel) | `move` |
+| GET (WebSocket) | `/api/events`: send `{"type":"watch","folders":[{share_id, path}]}`, receive `{"type":"changed",share_id,path}` | `browse` |
 
 Errors are JSON: `{"error":{"code":"not_found","message":"not found"}}`. They never contain host paths.
 
@@ -120,6 +140,8 @@ src/
   auth/        pairing (SPAKE2), login sessions, devices & permissions, rate limit
   filesystem/  resolver, shares, browsing, metadata, uploads, rename/move/delete, copying — no HTTP
   jobs/        background moves between disks
+  events/      live folder updates: change feed, disk watchers, per-device connection limit
+  previews/    previews: QuickLook (macOS), built-in decoders, JPEG/PNG encoding, disk cache
   transfers/   download streaming, ETags, SHA-256 hashing, transfer limits, uploads + cleanup
   database/    SQLite connection and numbered schema migrations (migrations/*.sql)
   storage/     atomic writes for config, admin token, certificate
@@ -127,7 +149,7 @@ src/
   cli.rs       `pair`, `share`, `devices`, … commands
   tls.rs       self-signed certificate and pin
   config.rs  error.rs  state.rs  server.rs  main.rs
-tests/         api_tests, auth_tests, security_tests (+ common/ reference client)
+tests/         api, auth, security, upload, manage, events and preview tests (+ common/ reference client)
 docs/          auth-protocol.md
 ```
 

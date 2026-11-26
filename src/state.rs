@@ -14,8 +14,12 @@ use crate::auth::sessions::SessionManager;
 use crate::config::Config;
 use crate::database::{Database, DatabaseError};
 use crate::error::AppError;
+use crate::events::{Change, ChangeKind, EventHub, FolderChange};
+use crate::filesystem::RelPath;
+use crate::filesystem::listing_cache::ListingCache;
 use crate::filesystem::roots::{Share, ShareStore};
 use crate::jobs::JobStore;
+use crate::previews::{PreviewCache, PreviewService};
 use crate::tls::{HostIdentity, TlsError};
 use crate::transfers::hashing::HashCache;
 use crate::transfers::limits::TransferLimiter;
@@ -40,6 +44,9 @@ struct Inner {
     hash_cache: HashCache,
     uploads: UploadStore,
     jobs: JobStore,
+    listing_cache: Arc<ListingCache>,
+    events: EventHub,
+    previews: PreviewService,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +57,8 @@ pub enum StateError {
     Tls(#[from] TlsError),
     #[error("admin token: {0}")]
     AdminToken(#[from] std::io::Error),
+    #[error("preview cache: {0}")]
+    PreviewCache(std::io::Error),
 }
 
 impl AppState {
@@ -60,6 +69,14 @@ impl AppState {
         let devices = DeviceStore::load(database.clone())?;
         let uploads = UploadStore::new(database.clone());
         let jobs = JobStore::new(database);
+        let listing_cache = Arc::new(ListingCache::new(Duration::from_secs(
+            config.listing_cache_secs,
+        )));
+        let events = EventHub::new(Arc::clone(&listing_cache));
+        let preview_cache =
+            PreviewCache::open(data_dir.join("previews"), config.preview_cache_bytes)
+                .map_err(StateError::PreviewCache)?;
+        let previews = PreviewService::new(preview_cache, config.max_concurrent_previews);
         let identity = HostIdentity::load_or_create(&data_dir)?;
         let admin_token = AdminToken::load_or_create(&data_dir)?;
         let sessions = SessionManager::new(Duration::from_secs(config.session_lifetime_secs));
@@ -83,6 +100,9 @@ impl AppState {
             hash_cache: HashCache::default(),
             uploads,
             jobs,
+            listing_cache,
+            events,
+            previews,
         })))
     }
 
@@ -136,6 +156,37 @@ impl AppState {
 
     pub fn jobs(&self) -> &JobStore {
         &self.0.jobs
+    }
+
+    pub fn listing_cache(&self) -> &Arc<ListingCache> {
+        &self.0.listing_cache
+    }
+
+    pub fn events(&self) -> &EventHub {
+        &self.0.events
+    }
+
+    pub fn previews(&self) -> &PreviewService {
+        &self.0.previews
+    }
+
+    /// Call after RiftView changes what's in `folder` (or in any folder
+    /// inside it). Clears outdated cached listings and tells connected
+    /// devices watching those folders to refresh them.
+    pub fn folder_changed(&self, share_id: &str, folder: &RelPath) {
+        self.0.events.feed().publish(Change::Folder(FolderChange {
+            share_id: share_id.to_owned(),
+            path: folder.clone(),
+            kind: ChangeKind::InFolder,
+        }));
+    }
+
+    /// Call after a device is logged out, revoked or has its permissions
+    /// changed, so its open WebSockets check whether they may stay open.
+    pub fn device_access_changed(&self, device_id: &str) {
+        self.0.events.feed().publish(Change::AccessChanged {
+            device_id: device_id.to_owned(),
+        });
     }
 
     /// A copy of one share's details, or a 404 error if it doesn't exist.

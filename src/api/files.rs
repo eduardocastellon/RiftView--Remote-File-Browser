@@ -1,4 +1,4 @@
-//! Browsing folders, file details, downloads and SHA-256 hashes.
+//! Browsing folders, file details, downloads, previews and SHA-256 hashes.
 
 use axum::Json;
 use axum::body::Body;
@@ -14,6 +14,7 @@ use crate::filesystem::browser::{self, DirListing, ListOptions, SortKey, SortOrd
 use crate::filesystem::metadata::Entry;
 use crate::filesystem::roots::Share;
 use crate::filesystem::{FileId, RelPath, operations};
+use crate::previews::{self, PreviewSize, PreviewSource};
 use crate::state::AppState;
 use crate::transfers::hashing;
 use crate::transfers::stream::{DownloadSource, download_stream};
@@ -68,7 +69,8 @@ pub async fn browse(
         max_entries: config.max_dir_entries,
     };
 
-    let listing = browser::list_dir(share, path, options).await?;
+    let cache = state.listing_cache().clone();
+    let listing = browser::list_dir(share, path, options, cache).await?;
     Ok(Json(listing))
 }
 
@@ -211,6 +213,93 @@ fn resume_is_safe(if_range: Option<&str>, current_etag: &str) -> bool {
 
 fn header_text(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
     headers.get(name).and_then(|value| value.to_str().ok())
+}
+
+// ---------------------------------------------------------------------------
+// Previews
+// ---------------------------------------------------------------------------
+
+/// Query string of `GET /api/files/{id}/preview`, e.g. `?size=2048`.
+#[derive(Deserialize)]
+pub struct PreviewQuery {
+    #[serde(default)]
+    size: Option<String>,
+}
+
+/// `GET /api/files/{id}/preview?size=1024|2048`
+///
+/// A JPEG (or PNG, for pictures with transparency) no bigger than `size`
+/// pixels on its longest side. See [`crate::previews`]. Clients keep it
+/// and revalidate with `If-None-Match`; an unchanged file answers `304`
+/// without any work.
+pub async fn preview(
+    device: AuthenticatedDevice,
+    State(state): State<AppState>,
+    Path(file_id): Path<String>,
+    Query(query): Query<PreviewQuery>,
+    request_headers: HeaderMap,
+) -> Result<Response, AppError> {
+    device.require(Permission::Read)?;
+
+    let size = query
+        .size
+        .as_deref()
+        .and_then(|text| text.parse().ok())
+        .and_then(PreviewSize::from_pixels)
+        .ok_or_else(|| AppError::BadRequest("size must be 1024 or 2048".into()))?;
+
+    let (share, path) = look_up_file_id(&state, &file_id).await?;
+    let opened = operations::open_file(share.clone(), path.clone()).await?;
+    let version = FileVersion::of(&opened.file).map_err(internal_error)?;
+    let etag = previews::etag(&version, size);
+
+    let if_none_match = header_text(&request_headers, header::IF_NONE_MATCH);
+    if client_has_current_version(if_none_match, &etag) {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        add_preview_cache_headers(response.headers_mut(), &etag);
+        return Ok(response);
+    }
+
+    let source = PreviewSource {
+        share,
+        path,
+        file: opened.file,
+        version,
+    };
+    let preview = state.previews().get(source, size).await?;
+
+    let content_type = preview.format.content_type();
+    let mut response = (StatusCode::OK, preview.bytes).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    add_preview_cache_headers(headers, &etag);
+    Ok(response)
+}
+
+/// Does `If-None-Match` (e.g. `"abc"`, `W/"abc", "def"` or `*`) include
+/// the preview's current ETag?
+fn client_has_current_version(if_none_match: Option<&str>, current_etag: &str) -> bool {
+    let Some(sent) = if_none_match else {
+        return false;
+    };
+    sent.split(',').map(str::trim).any(|tag| {
+        let tag = tag.strip_prefix("W/").unwrap_or(tag);
+        tag == "*" || tag == current_etag
+    })
+}
+
+/// The client may keep the preview, but must check it's still current
+/// (a quick `304`) before reusing it.
+fn add_preview_cache_headers(headers: &mut HeaderMap, etag: &str) {
+    headers.insert(header::ETAG, header_value(etag));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -438,6 +527,19 @@ mod tests {
         assert!(resume_is_safe(Some("\"abc\""), etag));
         assert!(!resume_is_safe(Some("\"old\""), etag));
         assert!(!resume_is_safe(Some("Wed, 21 Oct 2015 07:28:00 GMT"), etag));
+    }
+
+    #[test]
+    fn if_none_match_accepts_lists_and_weak_tags() {
+        let etag = "\"abc-2048-v1\"";
+        assert!(!client_has_current_version(None, etag));
+        assert!(client_has_current_version(Some("\"abc-2048-v1\""), etag));
+        assert!(client_has_current_version(
+            Some("\"x\", W/\"abc-2048-v1\""),
+            etag
+        ));
+        assert!(client_has_current_version(Some("*"), etag));
+        assert!(!client_has_current_version(Some("\"abc-1024-v1\""), etag));
     }
 
     #[test]

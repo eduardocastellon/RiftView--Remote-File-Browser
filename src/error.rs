@@ -13,6 +13,7 @@ use crate::auth::pairing::PairingError;
 use crate::auth::sessions::LoginError;
 use crate::filesystem::FsError;
 use crate::filesystem::roots::ShareError;
+use crate::previews::PreviewError;
 use crate::transfers::uploads::UploadError;
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +49,10 @@ pub enum AppError {
     #[error("not enough free disk space on the host")]
     InsufficientStorage,
 
+    /// The host can't make a preview of this file.
+    #[error("{0}")]
+    UnsupportedMediaType(String),
+
     /// Data didn't match the SHA-256 the client said it would have.
     #[error("{0}")]
     ChecksumMismatch(String),
@@ -79,6 +84,9 @@ impl AppError {
             }
             AppError::ChecksumMismatch(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "checksum_mismatch")
+            }
+            AppError::UnsupportedMediaType(_) => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
             }
             AppError::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             AppError::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -196,6 +204,20 @@ impl From<UploadError> for AppError {
         match error {
             UploadError::TooMany => AppError::TooManyRequests,
             UploadError::Database(database_error) => database_error.into(),
+        }
+    }
+}
+
+impl From<PreviewError> for AppError {
+    fn from(error: PreviewError) -> Self {
+        match error {
+            PreviewError::Unsupported | PreviewError::Undecodable(_) => {
+                AppError::UnsupportedMediaType(error.to_string())
+            }
+            PreviewError::Io(io_error) => {
+                tracing::error!(error = %io_error, "preview I/O error");
+                AppError::Internal
+            }
         }
     }
 }

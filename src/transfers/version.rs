@@ -3,8 +3,14 @@
 //!
 //! Reading a file's contents to detect changes would be far too slow for
 //! big files, so we use what the operating system already tracks: size,
-//! last-modified time and (on macOS/Linux) the inode and its change time.
-//! Any write to the file updates at least one of these.
+//! last-modified time and (on macOS/Linux) which file on disk it is.
+//!
+//! - Editing a file changes its size or modified time.
+//! - Replacing it (an editor saving a new copy over it) gives a different
+//!   file on disk.
+//! - Renaming, moving, deleting it, or changing only its metadata (Finder
+//!   tags, permissions) changes none of these, deliberately: the contents
+//!   are the same, so a download in progress may finish.
 
 use std::fs::{File, Metadata};
 
@@ -20,9 +26,6 @@ pub struct FileVersion {
     /// (e.g. an editor saving by writing a new file and renaming it).
     device: u64,
     inode: u64,
-    /// When the file's contents *or* metadata last changed. Unlike the
-    /// modified time, programs can't set this back to an old value.
-    changed_ns: i128,
 }
 
 impl FileVersion {
@@ -40,11 +43,10 @@ impl FileVersion {
             modified_ns: nanoseconds(metadata.mtime(), metadata.mtime_nsec()),
             device: metadata.dev(),
             inode: metadata.ino(),
-            changed_ns: nanoseconds(metadata.ctime(), metadata.ctime_nsec()),
         }
     }
 
-    /// Windows has no inode or change time, so size + modified time it is.
+    /// Windows has no inode, so size + modified time it is.
     #[cfg(not(unix))]
     pub fn from_metadata(metadata: &Metadata) -> Self {
         let modified_ns = metadata
@@ -59,7 +61,6 @@ impl FileVersion {
             modified_ns,
             device: 0,
             inode: 0,
-            changed_ns: 0,
         }
     }
 
@@ -74,7 +75,6 @@ impl FileVersion {
         hasher.update(self.modified_ns.to_le_bytes());
         hasher.update(self.device.to_le_bytes());
         hasher.update(self.inode.to_le_bytes());
-        hasher.update(self.changed_ns.to_le_bytes());
         let digest = hasher.finalize();
 
         format!("\"{}\"", URL_SAFE_NO_PAD.encode(&digest[..16]))
@@ -90,6 +90,20 @@ fn nanoseconds(seconds: i64, nanoseconds: i64) -> i128 {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn renaming_or_deleting_keeps_the_version() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.txt");
+        std::fs::write(&path, b"contents").unwrap();
+        let file = File::open(&path).unwrap();
+        let before = FileVersion::of(&file).unwrap();
+
+        std::fs::rename(&path, folder.path().join("b.txt")).unwrap();
+        assert_eq!(before, FileVersion::of(&file).unwrap(), "renamed");
+        std::fs::remove_file(folder.path().join("b.txt")).unwrap();
+        assert_eq!(before, FileVersion::of(&file).unwrap(), "deleted");
+    }
 
     #[test]
     fn etag_is_stable_until_the_file_changes() {

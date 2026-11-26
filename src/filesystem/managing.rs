@@ -10,13 +10,12 @@
 //!   [`MoveOutcome::NeedsCopy`] and the caller copies (see [`super::copying`]).
 
 use std::io::ErrorKind;
-use std::path::Path;
 
 use cap_std::fs::{Dir, Metadata};
 
 use super::copying::remove_tree;
 use super::metadata::Entry;
-use super::os::{is_cross_device, real_path_of, rename_no_replace};
+use super::os::{is_cross_device, is_inside, real_path_of, rename_no_replace};
 use super::roots::Share;
 use super::trash::{TrashBin, TrashError, move_to_trash};
 use super::{FsError, RelPath, run_blocking, validate_new_name};
@@ -172,11 +171,6 @@ fn trash_item(share: &Share, dir: &Dir, name: &str, bin: &TrashBin) -> Result<()
         ));
     }
     move_to_trash(bin, &folder.join(name))
-}
-
-fn is_inside(path: &Path, root: &Path) -> bool {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    path.starts_with(root)
 }
 
 /// Split `/a/b/c` into its folder `/a/b` and name `c`. The share's root

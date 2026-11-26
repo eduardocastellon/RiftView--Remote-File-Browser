@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+use crate::events::Change;
 use crate::filesystem::roots::{NewShare, Share, SharePatch};
 use crate::state::AppState;
 
@@ -126,6 +127,11 @@ pub async fn remove(
     cleanup::discard_uploads_in_share(&state, &id).await?;
 
     state.shares().write().await.remove(&id)?;
+    // Clears its cached listings and tells devices watching it to refresh
+    // (they'll find it gone).
+    state.events().feed().publish(Change::ShareRemoved {
+        share_id: id.clone(),
+    });
     tracing::info!(share_id = %id, "share removed");
 
     Ok(StatusCode::NO_CONTENT)

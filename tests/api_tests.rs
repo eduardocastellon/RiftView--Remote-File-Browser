@@ -461,3 +461,151 @@ async fn five_gigabyte_file_ranges_work() {
     assert_eq!(&tail[1020..], b"END!");
     assert!(tail[..1020].iter().all(|&byte| byte == 0));
 }
+
+// --- Listing cache ---------------------------------------------------------
+
+/// Size of `name` in a listing.
+fn size_in(listing: &serde_json::Value, name: &str) -> serde_json::Value {
+    listing["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == name)
+        .map(|entry| entry["size"].clone())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn listings_are_cached_until_the_folder_changes() {
+    let host = TestHost::new().await;
+    let notes = host.shared_path().join("Documents/notes.txt");
+
+    let (_, first) = host.browse("/Documents").await;
+    assert_eq!(size_in(&first, "notes.txt"), 11);
+
+    // Edited in place (outside RiftView): the folder itself doesn't change,
+    // so the cached listing, with the old size, is still used.
+    std::fs::write(&notes, b"a longer text now").unwrap();
+    let (_, cached) = host.browse("/Documents").await;
+    assert_eq!(size_in(&cached, "notes.txt"), 11, "served from the cache");
+
+    // Pages and sort orders reuse the same cached entries.
+    let (status, page) = host
+        .get_json(&format!(
+            "/api/shares/{}/files?path=/Documents&sort=size&order=desc&limit=1&offset=1",
+            host.share_id
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["entries"].as_array().unwrap().len(), 1);
+
+    // A file added in Finder changes the folder: re-read straight away.
+    std::fs::write(host.shared_path().join("Documents/new.txt"), b"new").unwrap();
+    let (_, fresh) = host.browse("/Documents").await;
+    assert!(entry_names(&fresh).contains(&"new.txt".to_string()));
+    assert_eq!(
+        size_in(&fresh, "notes.txt"),
+        17,
+        "re-read, so the new size shows"
+    );
+}
+
+#[tokio::test]
+async fn listing_cache_can_be_turned_off() {
+    let host = TestHost::with_config(riftview_api::config::Config {
+        auth_rate_limit_per_minute: 1000,
+        listing_cache_secs: 0,
+        ..Default::default()
+    })
+    .await;
+
+    host.browse("/Documents").await;
+    std::fs::write(
+        host.shared_path().join("Documents/notes.txt"),
+        b"a longer text now",
+    )
+    .unwrap();
+    let (_, listing) = host.browse("/Documents").await;
+    assert_eq!(size_in(&listing, "notes.txt"), 17);
+}
+
+// --- Files changing hands during a download ---------------------------------
+
+/// Start downloading a 1 MiB file, receive the first chunk, let `change`
+/// happen to the file on disk, then read the rest. Returns what arrived,
+/// or `None` if the connection was cut.
+async fn download_while(host: &TestHost, change: impl FnOnce(&std::path::Path)) -> Option<Vec<u8>> {
+    use http_body_util::BodyExt;
+
+    let original: Vec<u8> = (0..1024 * 1024u32).map(|i| (i % 251) as u8).collect();
+    let path = host.shared_path().join("moving.bin");
+    std::fs::write(&path, &original).unwrap();
+    let file_id = host.id_of("/", "moving.bin").await;
+
+    let response = host
+        .send(authed_get(
+            &format!("/api/files/{file_id}/download"),
+            &host.token,
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+
+    change(&path);
+
+    let rest = body.collect().await.ok()?.to_bytes();
+    let mut received = first.to_vec();
+    received.extend_from_slice(&rest);
+    assert_eq!(received, original, "whatever arrives must be the original");
+    Some(received)
+}
+
+#[tokio::test]
+async fn download_finishes_if_the_file_is_deleted_moved_or_replaced() {
+    let host = TestHost::new().await;
+
+    let deleted = download_while(&host, |path| std::fs::remove_file(path).unwrap()).await;
+    assert!(deleted.is_some(), "deleted mid-download: still completes");
+
+    let moved = download_while(&host, |path| {
+        std::fs::rename(path, path.with_file_name("elsewhere.bin")).unwrap()
+    })
+    .await;
+    assert!(moved.is_some(), "moved mid-download: still completes");
+
+    let replaced = download_while(&host, |path| {
+        let new_copy = path.with_file_name("new-copy.bin");
+        std::fs::write(&new_copy, b"a completely different file").unwrap();
+        std::fs::rename(new_copy, path).unwrap();
+    })
+    .await;
+    assert!(replaced.is_some(), "replaced mid-download: still completes");
+}
+
+#[tokio::test]
+async fn resuming_a_replaced_file_starts_over() {
+    let host = TestHost::new().await;
+    let file_id = host.id_of("/Documents", "notes.txt").await;
+    let uri = format!("/api/files/{file_id}/download");
+    let etag = download_etag(&host, &uri).await;
+
+    // Replaced by a new copy with the same size, as an editor's save would.
+    let notes = host.shared_path().join("Documents/notes.txt");
+    std::fs::write(notes.with_file_name("tmp"), b"HELLO WORLD").unwrap();
+    std::fs::rename(notes.with_file_name("tmp"), &notes).unwrap();
+
+    let request = get_with_headers(
+        &uri,
+        &host.token,
+        &[("range", "bytes=6-"), ("if-range", &etag)],
+    );
+    let response = host.send(request).await;
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "a different file: start over"
+    );
+    assert_eq!(body_bytes(response).await, b"HELLO WORLD");
+}

@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use super::{FileId, RelPath};
+use crate::previews::can_preview;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +38,11 @@ pub struct Entry {
     /// Best guess at the content type from the file extension. Files only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mime: Option<String>,
+
+    /// `true` if the host can probably make a preview of this file
+    /// (`GET /api/files/{id}/preview`). Left out when `false`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
 }
 
 impl Entry {
@@ -76,9 +82,13 @@ impl Entry {
     ) -> Self {
         let name = path.file_name().unwrap_or("").to_owned();
 
-        let (size, mime) = match kind {
-            EntryKind::File => (Some(size_in_bytes), Some(guess_mime_type(&name))),
-            EntryKind::Directory => (None, None),
+        let (size, mime, preview) = match kind {
+            EntryKind::File => (
+                Some(size_in_bytes),
+                Some(guess_mime_type(&name)),
+                can_preview(&name),
+            ),
+            EntryKind::Directory => (None, None, false),
         };
 
         Self {
@@ -89,6 +99,7 @@ impl Entry {
             size,
             modified_ms,
             mime,
+            preview,
         }
     }
 }

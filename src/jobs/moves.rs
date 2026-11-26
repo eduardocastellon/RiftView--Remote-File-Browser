@@ -46,6 +46,13 @@ pub fn spawn_move(state: AppState, task: MoveTask) {
     tokio::spawn(async move {
         let job_id = task.job.id.clone();
         let _slot = task.slot;
+        // Folders whose listings change, whatever the outcome.
+        let source_folder = task.source_path.parent();
+        let source_share_id = task.source_share.id.clone();
+        let destination = (
+            task.destination_share.id.clone(),
+            task.destination_folder.clone(),
+        );
         let stop = task.running.stop.clone();
         let progress = task.running.progress.clone();
 
@@ -68,6 +75,11 @@ pub fn spawn_move(state: AppState, task: MoveTask) {
             // Show the device the same safe message an API error would.
             Err(error) => JobOutcome::Failed(AppError::from(error).to_string()),
         };
+
+        if let Some(source_folder) = source_folder {
+            state.folder_changed(&source_share_id, &source_folder);
+        }
+        state.folder_changed(&destination.0, &destination.1);
 
         let job_id = &task.job.id;
         match &outcome {

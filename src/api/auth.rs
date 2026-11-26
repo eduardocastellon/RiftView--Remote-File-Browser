@@ -104,6 +104,7 @@ pub async fn log_in(
 /// `DELETE /api/auth/session`: log out.
 pub async fn log_out(device: AuthenticatedDevice, State(state): State<AppState>) -> StatusCode {
     state.sessions().end_session(&device.token);
+    state.device_access_changed(&device.id);
     StatusCode::NO_CONTENT
 }
 

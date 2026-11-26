@@ -6,6 +6,7 @@
 //! logged-in device.
 
 mod auth;
+mod events;
 mod files;
 mod health;
 mod manage;
@@ -48,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/host", get(health::host))
         .route("/api/auth/session", axum::routing::delete(auth::log_out))
         .route("/api/devices/me", get(auth::me))
+        .route("/api/events", get(events::connect))
         .route("/api/shares", get(shares::list))
         .route("/api/shares/{id}", get(shares::get_one))
         .route("/api/shares/{id}/files", get(files::browse))
@@ -57,6 +59,7 @@ pub fn router(state: AppState) -> Router {
             get(files::metadata).delete(manage::delete),
         )
         .route("/api/files/{id}/download", get(files::download))
+        .route("/api/files/{id}/preview", get(files::preview))
         .route("/api/files/{id}/rename", post(manage::rename))
         .route("/api/files/{id}/move", post(manage::move_item))
         .route(

@@ -21,6 +21,7 @@
 pub mod browser;
 pub mod copying;
 pub mod ids;
+pub mod listing_cache;
 pub mod managing;
 pub mod metadata;
 pub mod operations;

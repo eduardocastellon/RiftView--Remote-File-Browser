@@ -54,7 +54,11 @@ pub async fn rename(
     let (share, path) = look_up_file_id(&state, &file_id).await?;
     let share = writable_share(&state, &share.id).await?;
 
+    let (share_id, parent) = (share.id.clone(), path.parent());
     let entry = managing::rename(share, path, request.name).await?;
+    if let Some(parent) = parent {
+        state.folder_changed(&share_id, &parent);
+    }
     Ok(Json(entry))
 }
 
@@ -101,7 +105,13 @@ pub async fn move_item(
     .await?;
 
     match outcome {
-        MoveOutcome::Moved(entry) => Ok(Json(entry).into_response()),
+        MoveOutcome::Moved(entry) => {
+            if let Some(source_parent) = source_path.parent() {
+                state.folder_changed(&source_share.id, &source_parent);
+            }
+            state.folder_changed(&destination_share.id, &destination_folder);
+            Ok(Json(entry).into_response())
+        }
         MoveOutcome::NeedsCopy => {
             let slot = transfer_slot(&state, &device)?;
             let (job, running) = state.jobs().create(NewMoveJob {
@@ -156,7 +166,9 @@ pub async fn create_folder(
     let share = writable_share(&state, &share_id).await?;
     let parent = RelPath::parse(&request.path)?;
 
-    let entry = managing::create_folder(share, parent, request.name).await?;
+    let share_id = share.id.clone();
+    let entry = managing::create_folder(share, parent.clone(), request.name).await?;
+    state.folder_changed(&share_id, &parent);
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -182,8 +194,12 @@ pub async fn delete(
     let (share, path) = look_up_file_id(&state, &file_id).await?;
     let share = writable_share(&state, &share.id).await?;
 
+    let (share_id, parent) = (share.id.clone(), path.parent());
     let bin = state.config().trash_for_tests.clone().unwrap_or_default();
     let method = managing::delete(share, path, bin).await?;
+    if let Some(parent) = parent {
+        state.folder_changed(&share_id, &parent);
+    }
     tracing::info!(device_id = %device.id, ?method, "item deleted");
 
     let deleted = match method {

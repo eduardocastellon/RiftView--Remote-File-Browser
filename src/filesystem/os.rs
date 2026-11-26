@@ -5,7 +5,7 @@
 //! to those handles, so these helpers can't reach outside a share either.
 
 use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cap_std::fs::Dir;
 
@@ -136,21 +136,25 @@ pub fn available_bytes(_dir: &Dir) -> io::Result<u64> {
     Err(io::Error::from(ErrorKind::Unsupported))
 }
 
-/// The real, absolute path of an open folder, as the OS sees it right now.
+/// The real, absolute path of an open file or folder, as the OS sees it
+/// right now.
 ///
 /// Used only where an absolute path is unavoidable (moving an item to the
-/// system Trash). Because it comes from the open handle, it reflects where
-/// the folder actually is, symlinks resolved.
+/// system Trash, asking QuickLook for a preview). Because it comes from the
+/// open handle, it reflects where the item actually is, symlinks resolved.
+/// Callers must still check the result is inside the share
+/// ([`is_inside`]).
 #[cfg(target_os = "macos")]
-pub fn real_path_of(dir: &Dir) -> io::Result<PathBuf> {
+pub fn real_path_of(handle: &impl std::os::fd::AsFd) -> io::Result<PathBuf> {
     use std::ffi::{CStr, OsStr};
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
 
     let mut buffer = vec![0u8; libc::PATH_MAX as usize];
+    let fd = handle.as_fd().as_raw_fd();
     // SAFETY: F_GETPATH writes a NUL-terminated path of at most PATH_MAX
     // bytes into the buffer, which is exactly that big.
-    let result = unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buffer.as_mut_ptr()) };
+    let result = unsafe { libc::fcntl(fd, libc::F_GETPATH, buffer.as_mut_ptr()) };
     if result == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -160,14 +164,22 @@ pub fn real_path_of(dir: &Dir) -> io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn real_path_of(dir: &Dir) -> io::Result<PathBuf> {
+pub fn real_path_of(handle: &impl std::os::fd::AsFd) -> io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
-    std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+    std::fs::read_link(format!("/proc/self/fd/{}", handle.as_fd().as_raw_fd()))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn real_path_of(_dir: &Dir) -> io::Result<PathBuf> {
+pub fn real_path_of<T>(_handle: &T) -> io::Result<PathBuf> {
     Err(io::Error::from(ErrorKind::Unsupported))
+}
+
+/// Is `path` (a real path from [`real_path_of`]) inside the share folder
+/// `root`? `root` is resolved first, since it may itself contain symlinks
+/// (e.g. `/tmp` on macOS).
+pub fn is_inside(path: &Path, root: &Path) -> bool {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    path.starts_with(root)
 }
 
 #[cfg(test)]
@@ -202,5 +214,18 @@ mod tests {
             real_path_of(&dir).unwrap(),
             temp.path().canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn real_path_works_for_files_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, b"a").unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+
+        let real = real_path_of(&file).unwrap();
+        assert_eq!(real, path.canonicalize().unwrap());
+        assert!(is_inside(&real, temp.path()));
+        assert!(!is_inside(&real, &temp.path().join("other")));
     }
 }

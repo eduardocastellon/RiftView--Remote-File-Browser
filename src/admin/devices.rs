@@ -94,6 +94,7 @@ pub async fn update(
     }
     if let Some(permissions) = request.permissions {
         device = store.set_permissions(&id, permissions)?;
+        state.device_access_changed(&id);
     }
     Ok(Json(DeviceView::from(&device)))
 }
@@ -105,6 +106,7 @@ pub async fn revoke(
 ) -> Result<Json<DeviceView>, AppError> {
     let device = state.devices().write().await.revoke(&id)?;
     state.sessions().end_all_sessions_for(&id);
+    state.device_access_changed(&id);
     tracing::info!(device_id = %id, "device revoked");
 
     Ok(Json(DeviceView::from(&device)))

@@ -200,6 +200,23 @@ Planned: per-share permissions for each device.
 - Records in SQLite (`move_jobs`), live progress in memory, cancellation.
 - Cleanup of jobs interrupted by a restart.
 
+### Events Module (`events/`), built (not in the original plan)
+
+- Live folder updates over a WebSocket (`/api/events`, handler in `api/events.rs`). Devices say which folders are on screen; the host sends `changed` (share ID + path, no details) and the device re-fetches the listing.
+- One change feed (a broadcast channel) fed by RiftView's own changes (`AppState::folder_changed`) and by disk watchers (`notify`, FSEvents on macOS). The feed clears outdated cached listings before announcing.
+- A share is watched on disk only while some connection watches a folder in it. Bursts are grouped (one message per folder per 300 ms).
+- Each connection re-checks its session on logout, revocation and permission changes (immediately) and every 60 s (expiry). Up to 2 connections per device; a new one closes the oldest.
+
+### Previews Module (`previews/`), built (not in the original plan)
+
+- Small previews so devices don't download a whole original to show it (`GET /api/files/{id}/preview?size=1024|2048`, handler in `api/files.rs`).
+- macOS: QuickLook first (photos incl. HEIC and RAW, video frames, PDFs, Office/iWork documents). It needs a real path, taken from the open file (`F_GETPATH`) and checked to be inside the share; only file types listed as previewable are sent to it. If it fails, the built-in decoders take over.
+- Built-in decoders (every platform), chosen by the file's first bytes: `image` crate (JPEG, PNG, GIF, WebP, BMP, TIFF; EXIF rotation applied), libheif (HEIC/AVIF; a system library on every platform), `lofty` (cover art embedded in audio files). Size and memory limits refuse decompression bombs.
+- Output: shrunk to fit (never enlarged), JPEG quality 80, or PNG when the picture uses transparency. RGB colour profiles (e.g. Display P3) are carried over.
+- Disk cache in `<data dir>/previews/`, keyed by share + path + file version + size, capped by `preview_cache_bytes` (1 GiB), least recently used removed. `ETag` = file version + size, so devices revalidate with `If-None-Match` → `304`.
+- At most `max_concurrent_previews` (4) made at once; extra requests wait. Files that couldn't be previewed are remembered (in memory) so they aren't decoded again.
+- Listings mark likely-previewable files (by extension, per platform) with `"preview": true`.
+
 ### Transfer Module (`transfers/`), built
 
 Built:
@@ -412,6 +429,20 @@ All need the `upload` permission; starting, sending chunks and finishing also ne
 | POST | `/api/transfers/{id}/complete` | Finalize transfer | Built |
 | DELETE | `/api/transfers/{id}` | Cancel transfer | Built |
 
+## 5.5a Live updates (not in the original plan)
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| GET (WebSocket) | `/api/events` | Device sends `{"type":"watch","folders":[{share_id, path}]}` (replaces the list, max 16); host replies `watching`, then sends `{"type":"changed","share_id","path"}` whenever a watched folder's listing changes. Close codes `4401` (session ended) and `4000` (replaced by a newer connection). Needs `browse`. | Built |
+
+## 5.5b Previews (not in the original plan)
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| GET | `/api/files/{id}/preview?size=1024\|2048` | JPEG (PNG if transparent) no bigger than `size` px on its longest side. `ETag` + `Cache-Control: private, no-cache`; `If-None-Match` → `304`. `400` bad size or a folder, `415` no preview possible. Needs `read`. | Built |
+
+Folder listings and file details gain `"preview": true` on files the host can probably preview (left out otherwise).
+
 ## 5.6 Admin API (host only)
 
 Built. Listens on `127.0.0.1:7879` (must be loopback) and needs `Authorization: Bearer <admin_token>`.
@@ -507,7 +538,13 @@ Do not recursively scan entire directory trees during ordinary browsing.
 - Folders with more than `max_dir_entries` (100,000) entries are refused with `409`.
 - Entries that can't be read, names that aren't UTF-8, and symlinks pointing outside the share are skipped.
 - If the request is abandoned (the device disconnects or the request times out), the scan stops within one entry.
-- Not built: a short-lived listing cache. Each page request re-reads and re-sorts the whole folder.
+- **Listing cache** (`listing_cache.rs`):
+  - A folder's entries are kept in memory for up to 30 s (`listing_cache_secs`; `0` = off), so paging through a big folder doesn't re-read it.
+  - A cached listing is reused only while the folder's modified time and identity are unchanged (one cheap lookup per request). Additions, removals and renames made outside RiftView show up immediately; only in-place edits (a file's new size or date) can lag, by up to 30 s.
+  - RiftView's own changes (upload finished, rename, move, move job, new folder, delete, share removed) clear the affected folders at once.
+  - Capped at 100,000 cached entries in total, least recently used dropped first.
+  - Sorting runs per request over positions, with names lowercased once.
+  - Measured on a 60,000-file folder (release build): first page about 180–240 ms, later pages about 10 ms.
 
 ## 6.3 Path Resolution
 
@@ -684,8 +721,11 @@ Use bounded buffers and streaming response bodies.
 **As built** (`api/files.rs`, `transfers/stream.rs`):
 - The file is opened through `cap-std` and streamed in 64 KiB chunks from one open handle, so memory stays flat regardless of file size.
 - One `Range` per request (`bytes=A-B`, `A-`, `-N`). Several ranges, or a malformed header, get the whole file. A start past the end gets `416` with the real size.
-- Every response carries an `ETag` (a hash of size, modified time, inode and change time). `If-Range` with a stale ETag gets the whole file (`200`) instead of a mismatched part.
-- If the file is edited in place while streaming, the connection is cut before the last bytes, so the client never sees a complete-looking corrupted file. If the file is replaced (rename-over), the original is still served consistently.
+- Every response carries an `ETag` (a hash of size, modified time, disk and inode). It changes when the contents are edited or the file is replaced by a new copy, but not for renames, moves or metadata-only changes (tags, permissions). `If-Range` with a stale ETag gets the whole file (`200`) instead of a mismatched part.
+- **Files changing during a download:**
+  - **Edited in place:** the size and modified time are re-checked every 8 MiB and before the last chunk. If they changed, the connection is cut before the last bytes, so the client never sees a complete-looking corrupted file.
+  - **Deleted, moved, renamed or replaced by a new copy:** the download finishes with the original bytes, because the open handle keeps them on macOS and Linux. A later resume then gets `404` (gone or moved) or the whole new file (replaced, ETag mismatch).
+  - Tested with each of these cases (`tests/api_tests.rs`).
 - When the client disconnects, the stream is dropped and reading stops.
 
 ## 8.3 Upload Implementation
@@ -884,7 +924,7 @@ Directory caches should have short expiration periods or invalidation mechanisms
 
 **As built:**
 - In memory: which uploads are being finished; progress and stop signals of running move jobs; SHA-256 results (invalidated by file version), shares and devices (loaded from SQLite at startup, written through on change), sessions and pairing state.
-- Not built: a directory listing cache.
+- Directory listing cache: built (see §6.2): 30 s time limit, checked against the folder's modified time, cleared on RiftView's own changes and (while a device watches the share for live updates) on changes seen on disk, capped at 100,000 entries.
 
 Resource-management priorities:
 
@@ -1162,6 +1202,14 @@ Deliverable: Complete authorized filesystem management.
 - Conflicts: rename, move and new folder never replace anything (`409`).
 - Partial failures: a move between disks copies under a hidden name and only deletes the original once the copy has its real name. A failure or cancel removes the copy and leaves the original. A restart marks interrupted jobs failed and removes their copies.
 
+## Live folder updates (added after Phase 7)
+
+**Status: done.** WebSocket `/api/events`: changes to watched folders (from Finder, other devices or the device itself) are pushed as "folder changed" hints, and devices re-fetch the listing. See §5.5a and the Events module in §3.2. Linux uses inotify for recursive watches, which can hit the per-user watch limit on very large shares; to revisit in Phase 8.
+
+## Previews (added after Phase 7)
+
+**Status: done.** `GET /api/files/{id}/preview?size=1024|2048` with a disk cache and `ETag`/`304`; `"preview": true` in listings. QuickLook on macOS with built-in decoders (image crate, libheif, lofty) as the fallback and on Linux/Windows. See §5.5b and the Previews module in §3.2. libheif is a system dependency on every platform (to package in Phase 8). Not built yet: streaming audio/video while it downloads (client-side proxy) and adaptive video streaming.
+
 ## Phase 8: Cross-Platform Integration
 
 Tasks:
@@ -1172,7 +1220,7 @@ Tasks:
 - Handle OS-specific permissions.
 - Test path behavior.
 - Test filesystem security.
-- Package native executables.
+- Package native executables (including libheif, or document installing it).
 
 Deliverable: Cross-platform native host service.
 

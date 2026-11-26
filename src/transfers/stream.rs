@@ -6,17 +6,19 @@
 //!
 //! ## Files that change while they're being sent
 //!
-//! We send from one open file handle, so if the file is *replaced* (saved
-//! as a new file and renamed over the old one) the device still gets the
-//! old version, complete and consistent.
+//! We send from one open file handle. On macOS and Linux that handle keeps
+//! the original contents even if the file is **renamed, moved, deleted or
+//! replaced** (a new copy saved over it) in the meantime, so the download
+//! simply finishes with the version the device started.
 //!
-//! But if the file is *edited in place*, the device could receive some old
-//! bytes and some new ones. To stop that from passing as a good download,
-//! we check the file's version every few megabytes and once more just
-//! before the final chunk. If it changed, we end the stream with an error.
-//! That cuts the connection before the last bytes arrive, so the device
-//! sees an incomplete download (fewer bytes than `Content-Length`) and can
-//! retry instead of saving a corrupted file.
+//! But if the file is **edited in place**, the device could receive some
+//! old bytes and some new ones. To stop that from passing as a good
+//! download, we check the file's [`FileVersion`] (size and modified time)
+//! every few megabytes and once more just before the final chunk. If it
+//! changed, we end the stream with an error. That cuts the connection
+//! before the last bytes arrive, so the device sees an incomplete download
+//! (fewer bytes than `Content-Length`) and can resume with `If-Range`,
+//! which then sends the new version from the start.
 
 use std::fs::File;
 use std::io;

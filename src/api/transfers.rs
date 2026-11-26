@@ -336,12 +336,13 @@ pub async fn complete(
 
     let file = writing::finish_upload(
         share,
-        folder,
+        folder.clone(),
         upload.partial_file_name(),
         upload.file_name.clone(),
     )
     .await?;
     state.uploads().delete(&upload.id)?;
+    state.folder_changed(&upload.share_id, &folder);
 
     let renamed = file.name != upload.file_name;
     tracing::info!(upload_id = %upload.id, file_id = %file.id, renamed, "upload finished");

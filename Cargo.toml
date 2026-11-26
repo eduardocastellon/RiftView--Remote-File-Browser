@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 base64 = "0.23.1"
 cap-std = "4.0.3"
@@ -13,7 +13,11 @@ ed25519-dalek = "2"
 futures-util = "0.3.34"
 getrandom = "0.3"
 hmac = "0.12"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
+lofty = "0.25"
 mime_guess = "2.0.5"
+notify = "8"
 rcgen = "0.14"
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -33,6 +37,7 @@ uuid = { version = "1.29.0", features = ["v4", "serde"] }
 [dev-dependencies]
 http-body-util = "0.1.5"
 tempfile = "3.27.0"
+tokio-tungstenite = "0.29"
 tower = { version = "0.5.3", features = ["util"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -42,7 +47,12 @@ libc = "0.2"
 # (to tell "this disk has no Trash" apart from other failures); elsewhere the
 # `trash` crate does it.
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGContext", "CGBitmapContext", "CGColorSpace", "CGGeometry"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL", "FoundationErrors"] }
+objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "QLThumbnailGenerator", "QLThumbnailGenerationRequest", "QLThumbnailRepresentation", "QLThumbnailErrors", "block2", "objc2-core-foundation", "objc2-core-graphics", "bitflags"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 trash = "5.4.0"
