@@ -6,6 +6,7 @@ import {
     type ColorValue,
     type ImageSourcePropType,
 } from "react-native";
+import { useColors } from "../../theme/colors";
 
 // Open on the center "Devices" tab even though Settings is listed first.
 export const unstable_settings = { anchor: "index" };
@@ -16,13 +17,14 @@ function TabIcon({ source, color }: { source: ImageSourcePropType; color: ColorV
 
 export default function TabLayout() {
   const { width } = useWindowDimensions();
+  const c = useColors();
 
   return (
     <Tabs
       // Back from Settings returns to the anchor tab (Devices), not the first tab.
       backBehavior="initialRoute"
       screenOptions={{
-        tabBarActiveTintColor: "#007AFF",
+        tabBarActiveTintColor: c.tint,
         // Full-width push between tabs, direction based on tab order.
         // `progress` is -1 for tabs left of the active one, 0 for the active
         // tab, and 1 for tabs to its right. So switching to Settings (left)

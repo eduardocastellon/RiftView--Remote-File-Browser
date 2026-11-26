@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import {
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type TextInputInstance,
+    StyleSheet,
+    View,
+    type TextInputInstance,
 } from "react-native";
+import { Text, TextInput } from "./themed";
+import { useThemedStyles, type Colors } from "../theme/colors";
 
 type Props = {
   /** Called with the digits entered so far (empty boxes are skipped). */
@@ -25,6 +25,7 @@ type Props = {
  * of briefly rendering next to it in the native input.
  */
 export function CodeInput({ onChange, onComplete, length = 6 }: Props) {
+    const styles = useThemedStyles(makeStyles);
   const [digits, setDigits] = useState<string[]>(() => Array(length).fill(""));
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const refs = useRef<(TextInputInstance | null)[]>([]);
@@ -110,7 +111,7 @@ export function CodeInput({ onChange, onComplete, length = 6 }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
   row: {
     flexDirection: "row",
     gap: 8,
@@ -119,16 +120,16 @@ const styles = StyleSheet.create({
     width: 44,
     height: 54,
     borderWidth: 1,
-    borderColor: "#C7C7CC",
+    borderColor: c.separator,
     borderRadius: 8,
-    backgroundColor: "white",
+    backgroundColor: c.background,
     alignItems: "center",
     justifyContent: "center",
   },
   digit: {
     fontSize: 24,
     fontWeight: "600",
-    color: "black",
+    color: c.text,
   },
   input: {
     // Covers the box so it receives taps, but draws nothing itself.
@@ -138,7 +139,7 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   boxActive: {
-    borderColor: "#007AFF",
+    borderColor: c.tint,
     borderWidth: 2,
   },
 });

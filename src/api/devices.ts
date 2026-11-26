@@ -2,6 +2,7 @@
 // (Adding a host is pairing: see ./pairing.ts.)
 
 import { getHost, listHosts, removeAllHosts, removeHost, type HostRecord } from "../../data/hosts";
+import { removeTransferRecordsForHost } from "../../data/transfers";
 import { authedRequest, logout } from "./auth";
 import { devicesMePath, hostInfoPath } from "./paths";
 
@@ -30,11 +31,13 @@ export const getMe = (host: HostRecord) => authedRequest<DeviceMe>(host, "GET", 
  */
 export async function forgetHost(host: HostRecord): Promise<void> {
   await logout(host);
+  await removeTransferRecordsForHost(host.deviceId);
   await removeHost(host.deviceId);
 }
 
 export async function forgetAllHosts(): Promise<void> {
   const hosts = await listHosts();
   await Promise.all(hosts.map(logout));
+  await Promise.all(hosts.map((h) => removeTransferRecordsForHost(h.deviceId)));
   await removeAllHosts();
 }

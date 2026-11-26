@@ -5,37 +5,62 @@
 //
 // - search: the bar morphs into a search field that filters the current
 //   folder by name (the folder screen reads the query from the session).
-// - menu:   opens a small panel above the bar with more options (Home, Exit).
+// - menu:   opens a small panel above the bar: New folder, New file, Upload,
+//           Paste (finish a move), Transfers, Hide Hidden Files, Home,
+//           End connection.
+//
+// Above the bar, strips appear while moving an item ("Move here") and while
+// transfers run (tap for the Transfers panel).
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
+    Alert,
     Keyboard,
     LayoutAnimation,
     Platform,
     Pressable,
     StyleSheet,
-    Text,
-    TextInput,
     TouchableOpacity,
     View,
 } from "react-native";
+import { Text, TextInput } from "./themed";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFileActions } from "../hooks/file-actions";
 import { useFontSize } from "../hooks/font-size";
+import { useHiddenFiles } from "../hooks/hidden-files";
 import { useSessionHistory } from "../hooks/session-history";
-import { ChevronLeftIcon, ChevronRightIcon, HouseIcon, LogOutIcon, MenuIcon, SearchIcon, XIcon } from "./icons";
+import { useTransfers } from "../hooks/transfers";
+import {
+    ArrowDownToLineIcon,
+    ArrowUpFromLineIcon,
+    ChevronLeftIcon,
+    ChevronRightIcon,
+    ClipboardCheckIcon,
+    FileIcon,
+    FolderIcon,
+    HouseIcon,
+    LogOutIcon,
+    MenuIcon,
+    SearchIcon,
+    SquareCheckIcon,
+    SquareIcon,
+    XIcon,
+} from "./icons";
+import TransfersPanel, { progressText } from "./transfers-panel";
+import { useColors, useThemedStyles, type Colors } from "../theme/colors";
 
 export const BROWSE_BAR_HEIGHT = 56;
 /** Gap between the bar and the bottom safe-area edge (or the keyboard). */
 const BAR_MARGIN = 12;
 
-const ACTIVE = "#007AFF";
-const DISABLED = "#C7C7CC";
-const DESTRUCTIVE = "#D70015";
 
-/** Bottom padding a scrolling list needs so its last rows can scroll above the bar. */
+/** Bottom padding a scrolling list needs so its last rows can scroll above the bar (and its strips). */
 export function useBrowseBarInset(): number {
     const insets = useSafeAreaInsets();
-    return BROWSE_BAR_HEIGHT + BAR_MARGIN + insets.bottom + 12;
+    const { clipboard } = useFileActions();
+    const { activeCount } = useTransfers();
+    const strips = (clipboard ? 1 : 0) + (activeCount > 0 ? 1 : 0);
+    return BROWSE_BAR_HEIGHT + BAR_MARGIN + insets.bottom + 12 + strips * (44 + 8);
 }
 
 /** Height of the on-screen keyboard (0 when hidden), so the bar can sit above it. */
@@ -45,14 +70,11 @@ function useKeyboardHeight(): number {
         // iOS has "will" events, so the bar moves together with the keyboard.
         const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
         const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-        const show = Keyboard.addListener(showEvent, (e) => {
-            LayoutAnimation.configureNext(LayoutAnimation.create(e.duration || 250, "keyboard", "opacity"));
-            setHeight(e.endCoordinates.height);
-        });
-        const hide = Keyboard.addListener(hideEvent, (e) => {
-            LayoutAnimation.configureNext(LayoutAnimation.create(e.duration || 250, "keyboard", "opacity"));
-            setHeight(0);
-        });
+        // No LayoutAnimation here: it applies to the app's next update wherever it
+        // happens, and the keyboard often hides while a modal (e.g. the Rename
+        // prompt) is being removed. Animating that removal crashes on iOS.
+        const show = Keyboard.addListener(showEvent, (e) => setHeight(e.endCoordinates.height));
+        const hide = Keyboard.addListener(hideEvent, () => setHeight(0));
         return () => {
             show.remove();
             hide.remove();
@@ -70,6 +92,7 @@ function IconButton({ label, onPress, disabled, children }: {
     disabled?: boolean;
     children: ReactNode;
 }) {
+    const styles = useThemedStyles(makeStyles);
     return (
         <TouchableOpacity
             style={styles.iconButton}
@@ -92,8 +115,10 @@ function MenuItem({ label, icon, onPress, disabled, destructive }: {
     disabled?: boolean;
     destructive?: boolean;
 }) {
+    const styles = useThemedStyles(makeStyles);
+    const c = useColors();
     const font_size = useFontSize();
-    const color = disabled ? DISABLED : destructive ? DESTRUCTIVE : "#000";
+    const color = disabled ? c.disabled : destructive ? c.destructive : c.text;
     return (
         <TouchableOpacity
             style={styles.menuItem}
@@ -108,7 +133,38 @@ function MenuItem({ label, icon, onPress, disabled, destructive }: {
     );
 }
 
+/** A menu row with a checkbox. Toggles in place and keeps the menu open. */
+function CheckItem({ label, checked, onToggle, iconSize }: {
+    label: string;
+    checked: boolean;
+    onToggle: () => void;
+    iconSize: number;
+}) {
+    const styles = useThemedStyles(makeStyles);
+    const c = useColors();
+    const font_size = useFontSize();
+    return (
+        <TouchableOpacity
+            style={styles.menuItem}
+            onPress={onToggle}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked }}
+        >
+            {checked
+                ? <SquareCheckIcon size={iconSize} color={c.tint} />
+                : <SquareIcon size={iconSize} color={c.text} />}
+            <Text style={{ fontSize: font_size, color: c.text }}>{label}</Text>
+        </TouchableOpacity>
+    );
+}
+
+/** Height of each strip stacked above the bar (moving, transfers). */
+const STRIP_HEIGHT = 44;
+const STRIP_GAP = 8;
+
 export default function BrowseBar() {
+    const styles = useThemedStyles(makeStyles);
+    const c = useColors();
     const insets = useSafeAreaInsets();
     const keyboardHeight = useKeyboardHeight();
     const font_size = useFontSize();
@@ -117,10 +173,22 @@ export default function BrowseBar() {
         canGoBack, canGoForward, goBack, goForward, goHome, exit,
         searchOpen, searchQuery, openSearch, setSearchQuery, closeSearch,
     } = useSessionHistory();
+    const actions = useFileActions();
+    const { transfers, activeCount } = useTransfers();
+    const { hideHidden, setHideHidden } = useHiddenFiles();
     const [menuOpen, setMenuOpen] = useState(false);
+    const [transfersOpen, setTransfersOpen] = useState(false);
 
     // Above the keyboard while typing, else above the home indicator.
     const barBottom = (keyboardHeight > 0 ? keyboardHeight : insets.bottom) + BAR_MARGIN;
+
+    // Strips stacked above the bar: "Moving …" and transfer progress.
+    const moving = actions.clipboard;
+    const running = transfers.find((t) => t.state === "running") ?? transfers.find((t) => t.state === "queued");
+    const showTransfers = activeCount > 0 && !!running;
+    const movingBottom = barBottom + BROWSE_BAR_HEIGHT + STRIP_GAP;
+    const transfersBottom = movingBottom + (moving ? STRIP_HEIGHT + STRIP_GAP : 0);
+    const menuBottom = transfersBottom + (showTransfers ? STRIP_HEIGHT + STRIP_GAP : 0);
 
     function startSearch() {
         animateLayout();
@@ -146,6 +214,24 @@ export default function BrowseBar() {
         };
     }
 
+    // Leaving pauses transfers; say so before ending the session.
+    function endConnection() {
+        if (activeCount === 0) {
+            exit();
+            return;
+        }
+        Alert.alert(
+            "End the connection?",
+            `${activeCount} ${activeCount === 1 ? "transfer is" : "transfers are"} still running. Uploads continue the next time you open this host; downloads resume if you download them again.`,
+            [
+                { text: "Stay", style: "cancel" },
+                { text: "End connection", style: "destructive", onPress: exit },
+            ],
+        );
+    }
+
+    const pasteDisabled = !moving || !!actions.moveHereProblem;
+
     return (
         <>
             {menuOpen && (
@@ -154,34 +240,118 @@ export default function BrowseBar() {
             )}
 
             {menuOpen && (
-                <View style={[styles.menu, { bottom: barBottom + BROWSE_BAR_HEIGHT + 8 }]}>
+                <View style={[styles.menu, { bottom: menuBottom }]}>
+                    {/* New folder: asks for a name; no name = cancelled. */}
+                    <MenuItem
+                        label="New Folder"
+                        icon={<FolderIcon size={iconSize - 4} color={actions.canCreateFolderHere ? c.text : c.disabled} />}
+                        onPress={fromMenu(actions.newFolder)}
+                        disabled={!actions.canCreateFolderHere}
+                    />
+
+                    {/* New file: asks for a name with its extension (.txt, .md, .c…); no name = cancelled. */}
+                    <MenuItem
+                        label="New File"
+                        icon={<FileIcon size={iconSize - 4} color={actions.canUploadHere ? c.text : c.disabled} />}
+                        onPress={fromMenu(actions.newFile)}
+                        disabled={!actions.canUploadHere}
+                    />
+
+                    {/* Upload: pick from Photos & Videos or Files into the current folder. */}
+                    <MenuItem
+                        label="Upload"
+                        icon={<ArrowUpFromLineIcon size={iconSize - 4} color={actions.canUploadHere ? c.text : c.disabled} />}
+                        onPress={fromMenu(actions.chooseUpload)}
+                        disabled={!actions.canUploadHere}
+                    />
+
+                    {/* Paste: moves the item chosen with "Move" into the current folder. */}
+                    <MenuItem
+                        label={moving ? `Paste “${moving.entry.name}”` : "Paste"}
+                        icon={<ClipboardCheckIcon size={iconSize - 4} color={pasteDisabled ? c.disabled : c.text} />}
+                        onPress={fromMenu(actions.moveHere)}
+                        disabled={pasteDisabled}
+                    />
+
+                    <View style={styles.menuDivider} />
+
+                    <MenuItem
+                        label={activeCount > 0 ? `Transfers (${activeCount})` : "Transfers"}
+                        icon={<ArrowDownToLineIcon size={iconSize - 4} color={c.text} />}
+                        onPress={fromMenu(() => setTransfersOpen(true))}
+                    />
+
+                    {/* Hides names starting with "." (on by default, remembered). */}
+                    <CheckItem
+                        label="Hide Hidden Files"
+                        checked={hideHidden}
+                        onToggle={() => setHideHidden(!hideHidden)}
+                        iconSize={iconSize - 4}
+                    />
+
                     <MenuItem
                         label="Home"
-                        icon={<HouseIcon size={iconSize - 4} color={canGoBack ? "#000" : DISABLED} />}
+                        icon={<HouseIcon size={iconSize - 4} color={canGoBack ? c.text : c.disabled} />}
                         onPress={fromMenu(goHome)}
                         disabled={!canGoBack}
                     />
-                    {/* More options go here. */}
+
                     <View style={styles.menuDivider} />
                     <MenuItem
-                        label="Exit session"
-                        icon={<LogOutIcon size={iconSize - 4} color={DESTRUCTIVE} />}
-                        onPress={fromMenu(exit)}
+                        label="End Connection"
+                        icon={<LogOutIcon size={iconSize - 4} color={c.destructive} />}
+                        onPress={fromMenu(endConnection)}
                         destructive
                     />
+                </View>
+            )}
+
+            {showTransfers && running && (
+                <TouchableOpacity
+                    style={[styles.strip, { bottom: transfersBottom }]}
+                    onPress={() => setTransfersOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Show transfers"
+                >
+                    {running.kind === "upload"
+                        ? <ArrowUpFromLineIcon size={18} color={c.tint} />
+                        : <ArrowDownToLineIcon size={18} color={c.tint} />}
+                    <Text style={styles.stripText} numberOfLines={1} ellipsizeMode="middle">
+                        {running.label} · {progressText(running)}
+                        {activeCount > 1 ? `  (+${activeCount - 1})` : ""}
+                    </Text>
+                </TouchableOpacity>
+            )}
+
+            {moving && (
+                <View style={[styles.strip, { bottom: movingBottom }]}>
+                    <Text style={styles.stripText} numberOfLines={1} ellipsizeMode="middle">
+                        {actions.moveHereProblem ?? `Move “${moving.entry.name}” here?`}
+                    </Text>
+                    <TouchableOpacity onPress={actions.cancelMove} hitSlop={8} accessibilityRole="button">
+                        <Text style={styles.stripCancel}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        onPress={actions.moveHere}
+                        disabled={!!actions.moveHereProblem}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                    >
+                        <Text style={[styles.stripAction, !!actions.moveHereProblem && { color: c.disabled }]}>Move here</Text>
+                    </TouchableOpacity>
                 </View>
             )}
 
             <View style={[styles.bar, { bottom: barBottom }]}>
                 {searchOpen ? (
                     <>
-                        <SearchIcon size={iconSize - 4} color="#8E8E93" />
+                        <SearchIcon size={iconSize - 4} color={c.textTertiary} />
                         <TextInput
                             style={[styles.searchInput, { fontSize: font_size }]}
                             value={searchQuery}
                             onChangeText={setSearchQuery}
                             placeholder="Search this folder"
-                            placeholderTextColor="#8E8E93"
+                            placeholderTextColor={c.textTertiary}
                             autoFocus
                             autoCapitalize="none"
                             autoCorrect={false}
@@ -190,39 +360,41 @@ export default function BrowseBar() {
                             accessibilityLabel="Search this folder"
                         />
                         <IconButton label="Close search" onPress={endSearch}>
-                            <XIcon size={iconSize} color={ACTIVE} />
+                            <XIcon size={iconSize} color={c.tint} />
                         </IconButton>
                     </>
                 ) : (
                     <>
                         <IconButton label="Back" onPress={goBack} disabled={!canGoBack}>
-                            <ChevronLeftIcon size={iconSize} color={canGoBack ? ACTIVE : DISABLED} />
+                            <ChevronLeftIcon size={iconSize} color={canGoBack ? c.tint : c.disabled} />
                         </IconButton>
                         <IconButton label="Forward" onPress={goForward} disabled={!canGoForward}>
-                            <ChevronRightIcon size={iconSize} color={canGoForward ? ACTIVE : DISABLED} />
+                            <ChevronRightIcon size={iconSize} color={canGoForward ? c.tint : c.disabled} />
                         </IconButton>
                         <IconButton label="Search" onPress={startSearch}>
-                            <SearchIcon size={iconSize} color={ACTIVE} />
+                            <SearchIcon size={iconSize} color={c.tint} />
                         </IconButton>
                         <IconButton label={menuOpen ? "Close menu" : "Menu"} onPress={toggleMenu}>
-                            {menuOpen ? <XIcon size={iconSize} color={ACTIVE} /> : <MenuIcon size={iconSize} color={ACTIVE} />}
+                            {menuOpen ? <XIcon size={iconSize} color={c.tint} /> : <MenuIcon size={iconSize} color={c.tint} />}
                         </IconButton>
                     </>
                 )}
             </View>
+
+            <TransfersPanel visible={transfersOpen} onClose={() => setTransfersOpen(false)} />
         </>
     );
 }
 
 const shadow = {
-    shadowColor: "#000",
+    shadowColor: "#000000",
     shadowOpacity: 0.12,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6, // Android shadow
 } as const;
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
     bar: {
         position: "absolute", // floats over the folder list
         left: 16,
@@ -233,8 +405,10 @@ const styles = StyleSheet.create({
         alignItems: "center",
         gap: 8,
         paddingHorizontal: 12,
-        backgroundColor: "white",
+        backgroundColor: c.surface,
         borderRadius: 16,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: c.surfaceBorder,
         ...shadow,
     },
     iconButton: {
@@ -249,8 +423,10 @@ const styles = StyleSheet.create({
         right: 16,
         minWidth: 200,
         paddingVertical: 6,
-        backgroundColor: "white",
+        backgroundColor: c.surface,
         borderRadius: 12,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: c.surfaceBorder,
         ...shadow,
     },
     menuItem: {
@@ -260,9 +436,35 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingVertical: 12,
     },
+    strip: {
+        position: "absolute",
+        left: 16,
+        right: 16,
+        height: STRIP_HEIGHT,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 14,
+        backgroundColor: c.surface,
+        borderRadius: 12,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: c.surfaceBorder,
+        ...shadow,
+    },
+    stripText: {
+        flex: 1,
+        color: c.text,
+    },
+    stripCancel: {
+        color: c.destructive,
+    },
+    stripAction: {
+        color: c.tint,
+        fontWeight: "600",
+    },
     menuDivider: {
         height: StyleSheet.hairlineWidth,
-        backgroundColor: "#C7C7CC",
+        backgroundColor: c.separator,
         marginHorizontal: 12,
     },
 });

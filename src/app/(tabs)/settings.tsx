@@ -5,13 +5,16 @@
 import { Host, Slider } from "@expo/ui";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { buildNumber, privacyPolicyUrl, sourceCodeUrl, version } from "../../../strings";
 import { font_size_levels } from "../../../vars";
 import { forgetAllHosts } from "../../api/devices";
 import { useAppLock } from "../../hooks/app-lock";
 import { useFontSize, useFontSizeSetting } from "../../hooks/font-size";
+import { useThemePreference } from "../../hooks/theme";
+import { Text } from "../../components/themed";
+import { useColors, useIsDark, useThemedStyles, type Colors } from "../../theme/colors";
 
 function confirmForgetAll() {
     Alert.alert(
@@ -25,7 +28,13 @@ function confirmForgetAll() {
 }
 
 export default function Settings(){
-    const [themeLight, setThemeLight] = useState<boolean>(true);
+    // Theme: "Match system" follows the phone (live); turning it off lets the
+    // user pick Light or Dark, starting from whatever is showing now.
+    const c = useColors();
+    const styles = useThemedStyles(makeStyles);
+    const themeLight = !useIsDark();
+    const { preference, setPreference } = useThemePreference();
+    const matchSystem = preference === "system";
     // App lock: Face ID / Touch ID / fingerprint, else the device passcode.
     const appLock = useAppLock();
     const [lockBusy, setLockBusy] = useState(false);
@@ -65,13 +74,26 @@ export default function Settings(){
                     </Host>
 
                     <View style={styles.subText}>
+                        <Text style={{ fontSize: font_size }}>Match System Theme</Text>
+                        <Switch
+                            trackColor={{ false: '#767577', true: '#81b0ff' }}
+                            thumbColor={matchSystem ? c.tint : '#f4f3f4'}
+                            ios_backgroundColor="#3e3e3e"
+                            onValueChange={(on) => setPreference(on ? "system" : themeLight ? "light" : "dark")}
+                            value={matchSystem}
+                        />
+                    </View>
+
+                    {/* Only when not matching the system: pick Light (on) or Dark (off). */}
+                    <View style={[styles.subText, matchSystem && styles.dimmed]}>
                         <Text style={{ fontSize: font_size }}>Theme: {themeLight ? "Light" : "Dark"}</Text>
                         <Switch
                             trackColor={{ false: '#767577', true: '#81b0ff' }}
-                            thumbColor={themeLight ? '#007AFF' : '#f4f3f4'}
+                            thumbColor={themeLight ? c.tint : '#f4f3f4'}
                             ios_backgroundColor="#3e3e3e"
-                            onValueChange={()=>setThemeLight(!themeLight)}
+                            onValueChange={(light) => setPreference(light ? "light" : "dark")}
                             value={themeLight}
+                            disabled={matchSystem}
                         />
                     </View>
                 </View>
@@ -93,7 +115,7 @@ export default function Settings(){
                             <Text style={{ fontSize: font_size }}>Require {lockLabel}</Text>
                             <Switch
                                 trackColor={{ false: '#767577', true: '#81b0ff' }}
-                                thumbColor={appLock.enabled ? '#007AFF' : '#f4f3f4'}
+                                thumbColor={appLock.enabled ? c.tint : '#f4f3f4'}
                                 ios_backgroundColor="#3e3e3e"
                                 onValueChange={toggleAppLock}
                                 value={appLock.enabled}
@@ -130,7 +152,7 @@ export default function Settings(){
 
     )
 }
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
     screen: {
         flex: 1,
     },
@@ -153,7 +175,10 @@ const styles = StyleSheet.create({
         width: "100%",
     },
     note: {
-        color: "#6C6C70",
+        color: c.textSecondary,
+    },
+    dimmed: {
+        opacity: 0.4,
     },
     subText: {
         flexDirection: "row",

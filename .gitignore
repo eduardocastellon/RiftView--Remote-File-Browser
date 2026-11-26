@@ -41,3 +41,8 @@ example
 # generated native folders
 /ios
 /android
+
+client_api_changes.txt
+mobile_app_reqs.md
+phase6_above_reqs.md
+commit_msg.txt

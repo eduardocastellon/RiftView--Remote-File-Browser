@@ -1,4 +1,5 @@
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text } from "../components/themed";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 export default function ConnectionHistory(){

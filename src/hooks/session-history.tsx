@@ -96,7 +96,7 @@ export function SessionHistoryProvider({ deviceId, children }: { deviceId: strin
         const next = history.entries[history.index + 1];
         if (!next) return;
         router.push({
-            pathname: "/session",
+            pathname: "/session/browse",
             params: { id: deviceId, share: next.share, path: next.path, title: next.title },
         });
     }, [deviceId, history]);

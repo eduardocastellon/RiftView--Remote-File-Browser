@@ -40,12 +40,62 @@ export const baseUrl = (c: Pick<Connection, "address" | "port">) => {
   return `https://${host}:${c.port}`;
 };
 
-function toConnectionError(e: unknown): ConnectionError {
+/** The request was cancelled through its AbortSignal (e.g. the user left the screen). */
+export class AbortedError extends Error {
+  constructor() {
+    super("Cancelled.");
+    this.name = "AbortedError";
+  }
+}
+
+export const isAborted = (e: unknown): e is AbortedError => e instanceof AbortedError;
+
+/** Maps a native-module failure to AbortedError, ConnectionError, or passes it on. */
+export function toConnectionError(e: unknown): Error {
   const code = (e as { code?: string } | null)?.code;
+  if (code === Tls.TlsErrorCode.Cancelled) return new AbortedError();
   if (code === Tls.TlsErrorCode.PinMismatch) {
     return new ConnectionError("This host's identity changed since you paired. Pair with it again if you trust it.", true);
   }
+  if (code === Tls.TlsErrorCode.File) return e as Error;
   return new ConnectionError("Couldn't reach the host. Check the address and that RiftView is running.", false);
+}
+
+/**
+ * Runs a native call that takes a requestId, cancelling it if `signal` aborts.
+ * Maps native errors with toConnectionError.
+ */
+export async function withAbort<T>(signal: AbortSignal | undefined, run: (requestId: string) => Promise<T>): Promise<T> {
+  if (signal?.aborted) throw new AbortedError();
+  const requestId = Tls.newRequestId();
+  const onAbort = () => Tls.cancel(requestId);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await run(requestId);
+  } catch (e) {
+    // Only native-module failures carry an ERR_ code; pass anything else on.
+    const code = (e as { code?: unknown } | null)?.code;
+    throw typeof code === "string" && code.startsWith("ERR_") ? toConnectionError(e) : e;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+/** Parses a response body as JSON, or undefined (plain-text errors, §10). */
+export function parseBody(body: string): unknown {
+  if (!body) return undefined;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Throws ApiError for a non-2xx response, using the server's error format. */
+export function throwIfError(res: { status: number; body: string }, parsed = parseBody(res.body)): void {
+  if (res.status >= 200 && res.status < 300) return;
+  const err = (parsed as { error?: { code?: string; message?: string } } | undefined)?.error;
+  throw new ApiError(res.status, err?.code ?? null, err?.message ?? (res.body || `HTTP ${res.status}`));
 }
 
 /** Probe the host's certificate before pairing (accepts any certificate). */
@@ -57,41 +107,40 @@ export async function probePin(address: string, port: number): Promise<string> {
   }
 }
 
+export type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+export type RequestOpts = {
+  body?: unknown;
+  token?: string;
+  /** Abort to cancel the request; the host stops its work too (§9). */
+  signal?: AbortSignal;
+  /** How long to wait for the response. Default 30 s; long for /hash and upload complete. */
+  timeoutMs?: number;
+};
+
 export async function requestJson<T>(
   conn: Connection,
-  method: "GET" | "POST" | "DELETE",
+  method: Method,
   path: string,
-  opts: { body?: unknown; token?: string } = {},
+  opts: RequestOpts = {},
 ): Promise<{ status: number; data: T }> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
 
-  let res: Tls.NativeResponse;
-  try {
-    res = await Tls.request({
+  const res = await withAbort(opts.signal, (requestId) =>
+    Tls.request({
+      requestId,
       method,
       url: baseUrl(conn) + path,
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       pin: conn.pin,
-    });
-  } catch (e) {
-    throw toConnectionError(e);
-  }
+      timeoutMs: opts.timeoutMs,
+    }),
+  );
 
-  let parsed: unknown = undefined;
-  if (res.body) {
-    try {
-      parsed = JSON.parse(res.body);
-    } catch {
-      // Plain-text body (JSON parse errors on the server side, §10).
-    }
-  }
-
-  if (res.status < 200 || res.status >= 300) {
-    const err = (parsed as { error?: { code?: string; message?: string } } | undefined)?.error;
-    throw new ApiError(res.status, err?.code ?? null, err?.message ?? (res.body || `HTTP ${res.status}`));
-  }
+  const parsed = parseBody(res.body);
+  throwIfError(res, parsed);
   return { status: res.status, data: parsed as T };
 }

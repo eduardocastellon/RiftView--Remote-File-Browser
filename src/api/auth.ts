@@ -4,7 +4,7 @@
 
 import Constants from "expo-constants";
 import { getSeed, updateHost, type HostRecord } from "../../data/hosts";
-import { ApiError, requestJson, type Connection } from "./client";
+import { ApiError, requestJson, type Connection, type Method, type RequestOpts } from "./client";
 import { authChallengePath, authSessionPath } from "./paths";
 import { fromBase64, signLogin, toBase64 } from "./protocol";
 
@@ -27,7 +27,19 @@ export function appVersion(): string {
   return /^[A-Za-z0-9.+-]{1,32}$/.test(v) ? v : "1.0.0";
 }
 
-export async function login(host: HostRecord): Promise<string> {
+// One login at a time per host: parallel requests share it instead of each
+// spending 2 of the host's 20 login requests per minute.
+const loginsInFlight = new Map<string, Promise<string>>();
+
+export function login(host: HostRecord): Promise<string> {
+  const running = loginsInFlight.get(host.deviceId);
+  if (running) return running;
+  const p = doLogin(host).finally(() => loginsInFlight.delete(host.deviceId));
+  loginsInFlight.set(host.deviceId, p);
+  return p;
+}
+
+async function doLogin(host: HostRecord): Promise<string> {
   const seed = await getSeed(host.deviceId);
   if (!seed) throw new DeviceRemovedError("This phone's key for the host is missing. Pair with it again.");
   const conn = connectionOf(host);
@@ -59,27 +71,42 @@ export async function login(host: HostRecord): Promise<string> {
   }
 }
 
-async function validToken(host: HostRecord): Promise<string> {
+/** A valid session token for the host, logging in if needed. */
+export async function validToken(host: HostRecord): Promise<string> {
   const s = sessions.get(host.deviceId);
   if (s && s.expiresAtMs > Date.now()) return s.token;
   return login(host);
 }
 
-/** Authenticated request. On 401, logs in once more and retries (§8.3). */
-export async function authedRequest<T>(
-  host: HostRecord,
-  method: "GET" | "POST" | "DELETE",
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const conn = connectionOf(host);
+/** Drops `token` because the host said it ended (unless a newer one already replaced it). */
+export function forgetToken(host: HostRecord, token: string): void {
+  if (sessions.get(host.deviceId)?.token === token) sessions.delete(host.deviceId);
+}
+
+/**
+ * Runs `fn` with a valid session token. If it fails with 401, logs in once
+ * more and retries (§8.3). For native transfers that need the token themselves.
+ */
+export async function withToken<T>(host: HostRecord, fn: (token: string) => Promise<T>): Promise<T> {
   try {
-    return (await requestJson<T>(conn, method, path, { body, token: await validToken(host) })).data;
+    return await fn(await validToken(host));
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 401)) throw e;
     sessions.delete(host.deviceId);
-    return (await requestJson<T>(conn, method, path, { body, token: await login(host) })).data;
+    return fn(await login(host));
   }
+}
+
+/** Authenticated JSON request. On 401, logs in once more and retries (§8.3). */
+export async function authedRequest<T>(
+  host: HostRecord,
+  method: Method,
+  path: string,
+  body?: unknown,
+  opts: Omit<RequestOpts, "body" | "token"> = {},
+): Promise<T> {
+  const conn = connectionOf(host);
+  return withToken(host, async (token) => (await requestJson<T>(conn, method, path, { ...opts, body, token })).data);
 }
 
 /** Ends the session on the host (best effort) and forgets the token. */

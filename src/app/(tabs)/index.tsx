@@ -5,12 +5,15 @@
 import DeviceEntry from "@/components/deviceEntry";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity } from "react-native";
+import { Image, ScrollView, StyleSheet, TouchableOpacity } from "react-native";
+import { Text } from "../../components/themed";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { hostDisplayName, listHosts, type HostRecord } from "../../../data/hosts";
 import { useFontSize } from "../../hooks/font-size";
+import { useThemedStyles, type Colors } from "../../theme/colors";
 
 export default function Index() {
+    const styles = useThemedStyles(makeStyles);
   const font_size = useFontSize();
   // Get list of saved devices
   const [deviceList, setDeviceList] = useState<HostRecord[]>([]);
@@ -33,7 +36,7 @@ export default function Index() {
                 key={host.deviceId}
                 name={hostDisplayName(host)}
                 address={`${host.address}:${host.port}`}
-                onPress={() => router.push({ pathname: "/session", params: { id: host.deviceId } })}
+                onPress={() => router.push({ pathname: "/session/browse", params: { id: host.deviceId } })}
               />
             ))}
           </ScrollView>
@@ -54,7 +57,7 @@ export default function Index() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
   // No alignItems: "center" here — that would shrink the ScrollView (and the
   // device rows inside it) to the width of their content.
   container: {
@@ -74,9 +77,11 @@ const styles = StyleSheet.create({
   noDeviceImg: {
     width: 60,
     height: 60,
+    tintColor: c.text,
   },
   addDevice: {
     width: 60,
     height: 60,
+    tintColor: c.text,
   }
 });

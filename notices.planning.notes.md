@@ -12,7 +12,9 @@ text **verbatim** from each project's LICENSE file, don't paraphrase.
 
 ### Lucide icons
 - **What:** SVG path data copied into `src/components/icons.tsx`
-  (chevron-left, chevron-right, search, menu, x, house, log-out).
+  (chevron-left, chevron-right, search, menu, x, house, log-out,
+  external-link, pencil, move, copy, trash, info, arrow-down-to-line,
+  arrow-up-from-line, folder, file, clipboard-check, square, square-check).
 - **License:** ISC. Some icons (incl. chevrons, search, menu) originate from
   **Feather** (MIT, Cole Bemis); Lucide's single LICENSE file covers both.
 - **Source:** https://lucide.dev · LICENSE: https://github.com/lucide-icons/lucide/blob/main/LICENSE

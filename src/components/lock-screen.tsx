@@ -1,5 +1,7 @@
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Modal, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Text } from "./themed";
 import { useFontSize } from "../hooks/font-size";
+import { useThemedStyles, type Colors } from "../theme/colors";
 
 type Props = {
     visible: boolean;
@@ -14,6 +16,7 @@ type Props = {
  * also sits above native sheets like "Connect to a machine".
  */
 export default function LockScreen({ visible, methodLabel, error, onUnlock }: Props) {
+    const styles = useThemedStyles(makeStyles);
     const font_size = useFontSize();
     return (
         <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={() => {}}>
@@ -30,29 +33,29 @@ export default function LockScreen({ visible, methodLabel, error, onUnlock }: Pr
     );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
     container: {
         flex: 1,
         justifyContent: "center",
         alignItems: "center",
         gap: 20,
         padding: 20,
-        backgroundColor: "white",
+        backgroundColor: c.background,
     },
     title: {
         fontWeight: "bold",
     },
     error: {
-        color: "#D70015",
+        color: c.destructive,
         textAlign: "center",
     },
     button: {
-        backgroundColor: "#252525",
+        backgroundColor: c.button,
         paddingHorizontal: 20,
         paddingVertical: 10,
         borderRadius: 5,
     },
     buttonText: {
-        color: "white",
+        color: c.buttonText,
     },
 });

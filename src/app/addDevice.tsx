@@ -4,14 +4,16 @@
 
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, TouchableOpacity } from "react-native";
+import { Text, TextInput } from "../components/themed";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { hostDisplayName } from "../../data/hosts";
 import { PairStatus } from "../../vars";
-import { DEFAULT_PORT } from "../api/paths";
 import { PairingError, pairWithHost, probeHost } from "../api/pairing";
+import { DEFAULT_PORT } from "../api/paths";
 import { CodeInput } from "../components/code-input";
 import { useFontSize } from "../hooks/font-size";
+import { useColors, useThemedStyles, type Colors } from "../theme/colors";
 
 type Step = "address" | "code" | "waiting" | "done";
 
@@ -30,6 +32,8 @@ function parseAddress(input: string): { address: string; port: number } | null {
 }
 
 export default function AddDevice(){
+    const styles = useThemedStyles(makeStyles);
+    const c = useColors();
     const font_size = useFontSize();
     const [step, setStep] = useState<Step>("address");
     const [status, setStatus] = useState<PairStatus>(PairStatus.IDLE);
@@ -153,7 +157,7 @@ export default function AddDevice(){
 
                 <TouchableOpacity style={[styles.button, busy && styles.buttonDisabled]} onPress={connect} disabled={busy}>
                     {status === PairStatus.SCANNING
-                        ? <ActivityIndicator color="white" />
+                        ? <ActivityIndicator color={c.buttonText} />
                         : <Text style={styles.buttonText}>Connect</Text>}
                 </TouchableOpacity>
 
@@ -178,7 +182,7 @@ export default function AddDevice(){
                         disabled={busy || authCode.length !== 6}
                     >
                         {status === PairStatus.CONNECTING
-                            ? <ActivityIndicator color="white" />
+                            ? <ActivityIndicator color={c.buttonText} />
                             : <Text style={styles.buttonText}>Pair</Text>}
                     </TouchableOpacity>
                 </SafeAreaView>
@@ -209,7 +213,7 @@ export default function AddDevice(){
     )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Colors) => StyleSheet.create({
     // No flex: 1 here: the sheet uses "fitToContents", so it sizes itself
     // to this content's natural height.
     content: {
@@ -222,7 +226,7 @@ const styles = StyleSheet.create({
     input: {
         width: "80%",
         borderWidth: 1,
-        borderColor: "#C7C7CC",
+        borderColor: c.separator,
         borderRadius: 8,
         paddingHorizontal: 12,
         paddingVertical: 10,
@@ -230,7 +234,7 @@ const styles = StyleSheet.create({
     button: {
         width: 120,
         height: 35,
-        backgroundColor: "#252525",
+        backgroundColor: c.button,
         padding: 8,
         borderRadius: 5,
         alignItems: "center",
@@ -241,7 +245,7 @@ const styles = StyleSheet.create({
         opacity: 0.4,
     },
     buttonText: {
-        color: "white",
+        color: c.buttonText,
     },
     help: {
         flexDirection: "row",
@@ -251,6 +255,7 @@ const styles = StyleSheet.create({
     helpIcon: {
         width: 16,
         height: 16,
+        tintColor: c.text,
     },
     authView: {
         padding: 10,
@@ -260,7 +265,7 @@ const styles = StyleSheet.create({
         gap: 16,
     },
     hint: {
-        color: "#6C6C70",
+        color: c.textSecondary,
         textAlign: "center",
         paddingHorizontal: 20,
     },
@@ -269,7 +274,7 @@ const styles = StyleSheet.create({
         fontWeight: "600",
     },
     error: {
-        color: "#D70015",
+        color: c.destructive,
         textAlign: "center",
         paddingHorizontal: 20,
     },
