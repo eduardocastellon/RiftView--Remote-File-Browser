@@ -3,13 +3,15 @@
 // icon: /assets/icons/cog.png
 
 import { Host, Slider } from "@expo/ui";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { buildNumber, privacyPolicyUrl, sourceCodeUrl, version } from "../../../strings";
 import { font_size_levels } from "../../../vars";
+import { CACHE_CAP, cacheUsage, clearCache } from "../../api/cache";
 import { forgetAllHosts } from "../../api/devices";
+import { formatBytes } from "../../components/fileEntry";
 import { useAppLock } from "../../hooks/app-lock";
 import { useFontSize, useFontSizeSetting } from "../../hooks/font-size";
 import { useThemePreference } from "../../hooks/theme";
@@ -28,13 +30,12 @@ function confirmForgetAll() {
 }
 
 export default function Settings(){
-    // Theme: "Match system" follows the phone (live); turning it off lets the
-    // user pick Light or Dark, starting from whatever is showing now.
+    // Theme: follows the phone until the user flips this switch, then their
+    // choice is saved and kept (hooks/theme.tsx).
     const c = useColors();
     const styles = useThemedStyles(makeStyles);
     const themeLight = !useIsDark();
-    const { preference, setPreference } = useThemePreference();
-    const matchSystem = preference === "system";
+    const { setPreference } = useThemePreference();
     // App lock: Face ID / Touch ID / fingerprint, else the device passcode.
     const appLock = useAppLock();
     const [lockBusy, setLockBusy] = useState(false);
@@ -57,6 +58,31 @@ export default function Settings(){
         if (next && next !== level) setLevel(next);
     }
 
+    // Storage: the cache (opened files, previews), measured each time this tab
+    // is shown. It's kept under 1 GB automatically (api/cache.ts).
+    const [cacheBytes, setCacheBytes] = useState<number | null>(null);
+    const [clearing, setClearing] = useState(false);
+    useFocusEffect(useCallback(() => setCacheBytes(cacheUsage()), []));
+    function confirmClearCache() {
+        Alert.alert(
+            "Clear cache?",
+            "Opened files and previews are removed from this phone. They're downloaded again when you open them. Your downloads in the Files app are kept.",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Clear",
+                    style: "destructive",
+                    onPress: async () => {
+                        setClearing(true);
+                        await clearCache();
+                        setCacheBytes(cacheUsage());
+                        setClearing(false);
+                    },
+                },
+            ],
+        );
+    }
+
     return(
         <SafeAreaProvider>
             <SafeAreaView style={styles.screen}>
@@ -74,18 +100,6 @@ export default function Settings(){
                     </Host>
 
                     <View style={styles.subText}>
-                        <Text style={{ fontSize: font_size }}>Match System Theme</Text>
-                        <Switch
-                            trackColor={{ false: '#767577', true: '#81b0ff' }}
-                            thumbColor={matchSystem ? c.tint : '#f4f3f4'}
-                            ios_backgroundColor="#3e3e3e"
-                            onValueChange={(on) => setPreference(on ? "system" : themeLight ? "light" : "dark")}
-                            value={matchSystem}
-                        />
-                    </View>
-
-                    {/* Only when not matching the system: pick Light (on) or Dark (off). */}
-                    <View style={[styles.subText, matchSystem && styles.dimmed]}>
                         <Text style={{ fontSize: font_size }}>Theme: {themeLight ? "Light" : "Dark"}</Text>
                         <Switch
                             trackColor={{ false: '#767577', true: '#81b0ff' }}
@@ -93,7 +107,6 @@ export default function Settings(){
                             ios_backgroundColor="#3e3e3e"
                             onValueChange={(light) => setPreference(light ? "light" : "dark")}
                             value={themeLight}
-                            disabled={matchSystem}
                         />
                     </View>
                 </View>
@@ -128,6 +141,24 @@ export default function Settings(){
                         </Text>
                     )}
 
+                </View>
+
+                {/* storage */}
+                <View style={styles.section}>
+                    <Text style={[styles.header, { fontSize: font_size }]}>Storage</Text>
+                    <View style={styles.subText}>
+                        <Text style={{ fontSize: font_size }}>Storage used</Text>
+                        <Text style={{ fontSize: font_size }}>{cacheBytes === null ? "…" : formatBytes(cacheBytes)}</Text>
+                    </View>
+                    <View style={styles.subText}>
+                        <Text style={{ fontSize: font_size }}>Clear cache</Text>
+                        <TouchableOpacity onPress={confirmClearCache} disabled={clearing}>
+                            <Text style={[{ fontSize: font_size }, clearing && styles.note]}>{clearing ? "Clearing…" : "Clear"}</Text>
+                        </TouchableOpacity>
+                    </View>
+                    <Text style={[styles.note, { fontSize: font_size - 2 }]}>
+                        Opened files and previews are kept for quick reopening, up to {formatBytes(CACHE_CAP)}. The oldest are removed first.
+                    </Text>
                 </View>
 
                 {/* about */}
@@ -176,9 +207,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     },
     note: {
         color: c.textSecondary,
-    },
-    dimmed: {
-        opacity: 0.4,
     },
     subText: {
         flexDirection: "row",

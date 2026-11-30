@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["RiftviewAudioModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.riftviewaudio.RiftviewAudioModule"]
+  }
+}

@@ -5,7 +5,8 @@
 //
 // - search: the bar morphs into a search field that filters the current
 //   folder by name (the folder screen reads the query from the session).
-// - menu:   opens a small panel above the bar: New folder, New file, Upload,
+// - menu:   grows out of the menu button (Reanimated, like the file options
+//           menu) into a small panel above the bar: New folder, New file, Upload,
 //           Paste (finish a move), Transfers, Hide Hidden Files, Home,
 //           End connection.
 //
@@ -23,13 +24,24 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
-import { Text, TextInput } from "./themed";
+import Animated, {
+    Easing,
+    Extrapolation,
+    interpolate,
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withSpring,
+    withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 import { useFileActions } from "../hooks/file-actions";
 import { useFontSize } from "../hooks/font-size";
 import { useHiddenFiles } from "../hooks/hidden-files";
 import { useSessionHistory } from "../hooks/session-history";
 import { useTransfers } from "../hooks/transfers";
+import { useColors, useThemedStyles, type Colors } from "../theme/colors";
 import {
     ArrowDownToLineIcon,
     ArrowUpFromLineIcon,
@@ -46,8 +58,8 @@ import {
     SquareIcon,
     XIcon,
 } from "./icons";
+import { Text, TextInput } from "./themed";
 import TransfersPanel, { progressText } from "./transfers-panel";
-import { useColors, useThemedStyles, type Colors } from "../theme/colors";
 
 export const BROWSE_BAR_HEIGHT = 56;
 /** Gap between the bar and the bottom safe-area edge (or the keyboard). */
@@ -179,6 +191,17 @@ export default function BrowseBar() {
     const [menuOpen, setMenuOpen] = useState(false);
     const [transfersOpen, setTransfersOpen] = useState(false);
 
+    // --- Menu animation: grows out of the menu button, shrinks back into it ---
+    const reduceMotion = useReducedMotion();
+    /** 0 = a dot on the menu button (or invisible), 1 = the full menu. */
+    const menuProgress = useSharedValue(0);
+    /** Stays rendered while the closing animation plays. */
+    const [menuMounted, setMenuMounted] = useState(false);
+    const [menuSize, setMenuSize] = useState<{ width: number; height: number } | null>(null);
+    /** Menu button centre, measured from the bar's right edge (the menu shares that edge). */
+    const [barWidth, setBarWidth] = useState(0);
+    const [menuButtonCenter, setMenuButtonCenter] = useState<number | null>(null);
+
     // Above the keyboard while typing, else above the home indicator.
     const barBottom = (keyboardHeight > 0 ? keyboardHeight : insets.bottom) + BAR_MARGIN;
 
@@ -203,9 +226,38 @@ export default function BrowseBar() {
     }
 
     function toggleMenu() {
-        animateLayout();
-        setMenuOpen((open) => !open);
+        if (!menuOpen) setMenuMounted(true);
+        setMenuOpen(!menuOpen);
     }
+
+    // Grow the menu once it's measured; shrink it on close, then unmount it.
+    const menuMeasured = !!menuSize && menuButtonCenter !== null && barWidth > 0;
+    useEffect(() => {
+        if (menuOpen) {
+            if (!menuMeasured) return;
+            menuProgress.value = reduceMotion
+                ? withTiming(1, { duration: 150 })
+                : withSpring(1, { damping: 18, stiffness: 260, mass: 0.7 });
+        } else {
+            menuProgress.value = withTiming(
+                0,
+                { duration: reduceMotion ? 120 : 170, easing: Easing.in(Easing.cubic) },
+                (finished) => {
+                    if (finished) scheduleOnRN(setMenuMounted, false);
+                },
+            );
+        }
+    }, [menuOpen, menuMeasured, reduceMotion, menuProgress]);
+
+    const menuStyle = useAnimatedStyle(() => {
+        const p = menuProgress.value;
+        if (reduceMotion) return { opacity: interpolate(p, [0, 1], [0, 1], Extrapolation.CLAMP) };
+        return {
+            opacity: interpolate(p, [0, 0.12], [0, 1], Extrapolation.CLAMP),
+            transform: [{ scale: interpolate(p, [0, 1], [0.04, 1]) }],
+            borderRadius: interpolate(p, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP),
+        };
+    });
 
     function fromMenu(action: () => void) {
         return () => {
@@ -239,8 +291,24 @@ export default function BrowseBar() {
                 <Pressable style={StyleSheet.absoluteFill} onPress={toggleMenu} accessibilityLabel="Close menu" />
             )}
 
-            {menuOpen && (
-                <View style={[styles.menu, { bottom: menuBottom }]}>
+            {menuMounted && (
+                <Animated.View
+                    onLayout={(e) => setMenuSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+                    pointerEvents={menuOpen ? "auto" : "none"}
+                    style={[
+                        styles.menu,
+                        { bottom: menuBottom },
+                        // The point it grows from: the menu button's centre, below the menu.
+                        menuMeasured && {
+                            transformOrigin: [
+                                menuSize!.width - (barWidth - menuButtonCenter!),
+                                menuSize!.height + (menuBottom - barBottom - BROWSE_BAR_HEIGHT / 2),
+                                0,
+                            ],
+                        },
+                        menuStyle,
+                    ]}
+                >
                     {/* New folder: asks for a name; no name = cancelled. */}
                     <MenuItem
                         label="New Folder"
@@ -303,7 +371,7 @@ export default function BrowseBar() {
                         onPress={fromMenu(endConnection)}
                         destructive
                     />
-                </View>
+                </Animated.View>
             )}
 
             {showTransfers && running && (
@@ -342,7 +410,7 @@ export default function BrowseBar() {
                 </View>
             )}
 
-            <View style={[styles.bar, { bottom: barBottom }]}>
+            <View style={[styles.bar, { bottom: barBottom }]} onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}>
                 {searchOpen ? (
                     <>
                         <SearchIcon size={iconSize - 4} color={c.textTertiary} />
@@ -374,9 +442,17 @@ export default function BrowseBar() {
                         <IconButton label="Search" onPress={startSearch}>
                             <SearchIcon size={iconSize} color={c.tint} />
                         </IconButton>
-                        <IconButton label={menuOpen ? "Close menu" : "Menu"} onPress={toggleMenu}>
-                            {menuOpen ? <XIcon size={iconSize} color={c.tint} /> : <MenuIcon size={iconSize} color={c.tint} />}
-                        </IconButton>
+                        {/* Measured: the menu grows out of this button. */}
+                        <View
+                            onLayout={(e) => {
+                                const { x, width } = e.nativeEvent.layout;
+                                setMenuButtonCenter(x + width / 2);
+                            }}
+                        >
+                            <IconButton label={menuOpen ? "Close menu" : "Menu"} onPress={toggleMenu}>
+                                {menuOpen ? <XIcon size={iconSize} color={c.tint} /> : <MenuIcon size={iconSize} color={c.tint} />}
+                            </IconButton>
+                        </View>
                     </>
                 )}
             </View>

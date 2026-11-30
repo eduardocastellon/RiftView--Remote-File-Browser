@@ -8,8 +8,10 @@
 // marked "preview", the host's 2048 px picture IS the view; the original is
 // downloaded only for Share, or zooming in past the preview's sharpness.
 // If the host has no preview after all (415, failure), it downloads the
-// original as before. Audio shows the album's cover art in the player.
-// Videos and documents download the original, like any other file.
+// original as before. Audio plays in the app's own player (audioPlayer.tsx),
+// with the file's cover art, or the host's preview of it. Video plays in the
+// app's own player too (videoPlayer.tsx: the phone's player, or VLC for MKV,
+// AVI…). Videos and documents download the original, like any other file.
 //
 // There is one loading screen (spinner, "Loading… 42%", progress bar) for
 // everything: the host's preview on its way, the original downloading, and
@@ -19,7 +21,7 @@
 // The file is downloaded into a temporary folder first (the host only speaks
 // pinned HTTPS, which the system players and viewers can't use directly), then
 // shown with the matching previewer (components/preview/):
-//   text & code · CSV/TSV tables · images · video · audio ·
+//   text & code · CSV/TSV tables · images · video · audio · 3D models ·
 //   documents (PDF, Word, Excel, PowerPoint, Pages, Numbers, Keynote, RTF; iOS)
 // Anything else, or a file the phone can't decode, gets its details plus
 // "Open in another app" and "Download".
@@ -27,29 +29,32 @@
 // The header is solid (content always starts below it) and gets out of the
 // way while previewing: it hides when scrolling down through text, tables and
 // documents (back on scrolling up), on a tap on an image (tap again to bring
-// it back), and while a video plays (back when paused).
+// it back), and with the video player's controls (they fade out while a
+// video plays; tap to bring both back) and in its fullscreen.
 
+import { Image as ExpoImage } from "expo-image";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Image as ExpoImage } from "expo-image";
 import { ActivityIndicator, Image, PixelRatio, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
-import { Text } from "../../components/themed";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isAborted } from "../../api/client";
 import { downloadForOpening } from "../../api/downloads";
 import type { FileEntry } from "../../api/files";
 import { formatBytes, formatDate, iconFor } from "../../components/fileEntry";
+import AudioPlayer from "../../components/preview/audioPlayer";
+import ModelViewer from "../../components/preview/modelViewer";
+import VideoPlayer from "../../components/preview/videoPlayer";
 import { canPreviewHere, extensionOf, previewKind } from "../../components/preview/kind";
 import {
     DocumentPreview,
     ImagePreview,
-    MediaPreview,
     readTextFile,
     TablePreview,
     TextPreview,
     type TextContent,
 } from "../../components/preview/previewers";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Text } from "../../components/themed";
 import { useFontSize } from "../../hooks/font-size";
 import { useSessionInfo } from "../../hooks/session-info";
 import { useTransfers } from "../../hooks/transfers";
@@ -180,7 +185,6 @@ export default function FilePreview() {
         [setHeaderHidden],
     );
     const toggleHeader = useCallback(() => setHeaderHidden(!hiddenRef.current), [setHeaderHidden]);
-    const onPlayingChange = useCallback((playing: boolean) => setHeaderHidden(playing), [setHeaderHidden]);
     const [downloadQueued, setDownloadQueued] = useState(false);
 
     // The viewer has drawn the content. Until then the loading screen covers it,
@@ -239,7 +243,7 @@ export default function FilePreview() {
         return () => clearTimeout(timer);
     }, [contentMounted, showContent]);
 
-    const dark = kind === "image" || kind === "video" || kind === "audio";
+    const dark = kind === "image" || kind === "video";
     const darkNow = dark && visible && (state.phase === "ready" || showingPreview);
     // Only hide it over an actual preview, never while loading or on the fallback screen.
     const hideHeader = headerHidden && visible && (state.phase === "ready" || showingPreview);
@@ -256,7 +260,7 @@ export default function FilePreview() {
             headerShown: !hideHeader,
             // Solid header: the preview is laid out below it, never underneath.
             headerTransparent: false,
-            // Black over photos, video and audio; the app's theme otherwise.
+            // Black over photos and video; the app's theme otherwise (audio too).
             headerStyle: { backgroundColor: darkNow ? "black" : c.background },
             headerTintColor: darkNow ? "white" : c.tint,
             headerTitleStyle: { color: darkNow ? "white" : c.text },
@@ -426,16 +430,25 @@ export default function FilePreview() {
                 />
             )}
             {kind === "video" && (
-                <MediaPreview
+                <VideoPlayer
                     uri={state.uri}
-                    audio={false}
+                    fileName={entry.name}
                     onError={failed}
-                    onPlayingChange={onPlayingChange}
+                    onHeaderHiddenChange={setHeaderHidden}
                     onReady={showContent}
                 />
             )}
             {kind === "audio" && (
-                <MediaPreview uri={state.uri} audio onError={failed} artworkUri={cover.uri} onReady={showContent} />
+                <AudioPlayer
+                    uri={state.uri}
+                    fileName={entry.name}
+                    fallbackArtworkUri={cover.uri}
+                    onError={failed}
+                    onReady={showContent}
+                />
+            )}
+            {kind === "model" && (
+                <ModelViewer uri={state.uri} fileName={entry.name} onError={failed} onReady={showContent} />
             )}
             {kind === "document" && (
                 <DocumentPreview uri={state.uri} onError={failed} onScrollY={onScrollY} onReady={showContent} />

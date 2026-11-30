@@ -9,6 +9,7 @@ export type PreviewKind =
     | "video"
     | "audio"
     | "document" // PDF, Office, iWork, RTF… (rendered by the system's web view on iOS)
+    | "model" // 3D models: OBJ, STL, PLY, glTF/GLB, FBX (three.js, modelViewer.tsx)
     | "none"; // no previewer: offer "Open in another app"
 
 const TEXT = new Set([
@@ -44,6 +45,8 @@ const VIDEO = new Set(["mp4", "m4v", "mov", "qt", "mkv", "webm", "avi", "3gp", "
 
 const AUDIO = new Set(["mp3", "m4a", "m4b", "aac", "wav", "wave", "aif", "aiff", "aifc", "caf", "flac", "alac", "ogg", "oga", "opus", "wma", "amr", "mid", "midi"]);
 
+const MODEL = new Set(["obj", "stl", "ply", "glb", "gltf", "fbx"]);
+
 const DOCUMENT = new Set([
     "pdf",
     // word processing
@@ -69,6 +72,7 @@ export function previewKind(name: string, mime?: string): PreviewKind {
     if (IMAGE.has(ext)) return "image";
     if (VIDEO.has(ext)) return "video";
     if (AUDIO.has(ext)) return "audio";
+    if (MODEL.has(ext)) return "model";
     if (DOCUMENT.has(ext)) return "document";
     if (TEXT.has(ext) || TEXT_NAMES.has(name.toLowerCase())) return "text";
     if (mime) {
@@ -77,6 +81,7 @@ export function previewKind(name: string, mime?: string): PreviewKind {
         if (mime.startsWith("image/")) return "image";
         if (mime.startsWith("video/")) return "video";
         if (mime.startsWith("audio/")) return "audio";
+        if (/^model\/(obj|stl|gltf|gltf-binary|ply)$/.test(mime)) return "model";
         if (mime === "application/pdf" || /officedocument|msword|ms-excel|ms-powerpoint|opendocument|rtf|iwork/.test(mime)) return "document";
     }
     return "none";

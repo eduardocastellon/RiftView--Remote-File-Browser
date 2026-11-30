@@ -1,11 +1,9 @@
 // The previewers used by app/session/filePrev.tsx. Each one shows a file
 // that has already been downloaded to the phone (`uri` is a file:// URI).
 
-import { useEventListener } from "expo";
 import { File } from "expo-file-system";
 import { Image } from "expo-image";
-import { useVideoPlayer, VideoView } from "expo-video";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import {
     FlatList,
     Platform,
@@ -292,59 +290,6 @@ export function ImagePreview({
     );
 }
 
-// --- Video and audio ---------------------------------------------------------
-
-export function MediaPreview({
-    uri,
-    audio,
-    onError,
-    onPlayingChange,
-    artworkUri,
-    onReady,
-}: {
-    /** Ready to play (filePrev.tsx keeps its loading screen up until then). */
-    onReady?: () => void;
-    uri: string;
-    audio: boolean;
-    /** Audio: the album's cover art (a host preview), instead of the ♫ glyph. */
-    artworkUri?: string | null;
-    onError: (message: string) => void;
-    /** Playing or paused (filePrev.tsx hides the header while a video plays). */
-    onPlayingChange?: (playing: boolean) => void;
-}) {
-    const styles = useThemedStyles(makeStyles);
-    const player = useVideoPlayer(uri, (p) => p.play());
-    useEventListener(player, "playingChange", ({ isPlaying }) => onPlayingChange?.(isPlaying));
-    // e.g. MKV / AVI / WebM on iPhone, which AVFoundation can't play.
-    useEventListener(player, "statusChange", ({ status, error }) => {
-        if (status === "error") onError(error?.message ?? "This format can't be played on this phone.");
-        else if (status === "readyToPlay") onReady?.();
-    });
-    // Already ready before the listener was attached.
-    useEffect(() => {
-        if (player.status === "readyToPlay") onReady?.();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [player]);
-
-    return (
-        <View style={[styles.fill, styles.dark, audio && styles.audio]}>
-            {audio &&
-                (artworkUri ? (
-                    <Image source={{ uri: artworkUri }} style={styles.artwork} contentFit="contain" />
-                ) : (
-                    <Text style={styles.audioGlyph}>♫</Text>
-                ))}
-            <VideoView
-                player={player}
-                style={audio ? styles.audioControls : styles.fill}
-                nativeControls
-                contentFit="contain"
-                fullscreenOptions={{ enable: !audio }}
-            />
-        </View>
-    );
-}
-
 // --- Documents (iOS) ---------------------------------------------------------
 
 /** PDF, Word, Excel, PowerPoint, Pages, Numbers, Keynote, RTF… via WKWebView. */
@@ -424,23 +369,5 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     },
     headerCell: {
         fontWeight: "600",
-    },
-    audio: {
-        justifyContent: "center",
-        alignItems: "center",
-        gap: 24,
-    },
-    audioGlyph: {
-        fontSize: 96,
-        color: "#8E8E93",
-    },
-    artwork: {
-        width: "80%",
-        aspectRatio: 1,
-        borderRadius: 8,
-    },
-    audioControls: {
-        width: "90%",
-        height: 120,
     },
 });

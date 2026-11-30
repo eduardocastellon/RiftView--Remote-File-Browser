@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.riftviewaudio'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.riftviewaudio"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Same Media3 version expo-video ships (node_modules/expo-video/android/build.gradle).
+  def androidxMedia3Version = "1.9.1"
+  implementation "androidx.media3:media3-exoplayer:${androidxMedia3Version}"
+}

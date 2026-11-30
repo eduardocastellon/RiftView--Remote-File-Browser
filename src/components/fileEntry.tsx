@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
     Image,
     Modal,
@@ -8,12 +8,25 @@ import {
     TouchableOpacity,
     useWindowDimensions,
     View,
+    type GestureResponderEvent,
     type ImageSourcePropType,
+    type LayoutChangeEvent,
     type ViewInstance,
 } from "react-native";
-import { Text } from "./themed";
+import Animated, {
+    Easing,
+    Extrapolation,
+    interpolate,
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withSpring,
+    withTiming,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFontSize } from "../hooks/font-size";
+import { useColors, useThemedStyles, type Colors } from "../theme/colors";
 import {
     ArrowDownToLineIcon,
     CopyIcon,
@@ -24,7 +37,7 @@ import {
     TrashIcon,
     type IconProps,
 } from "./icons";
-import { useColors, useThemedStyles, type Colors } from "../theme/colors";
+import { Text } from "./themed";
 
 const icons = {
     folder: require("@/assets/browse/folder.png"),
@@ -96,8 +109,11 @@ type Props = {
     isActionEnabled?: (key: FileOptionKey) => boolean;
 };
 
-/** Where the options menu appears: the long-pressed row's position on screen. */
-type Anchor = { y: number; height: number };
+/**
+ * Where the options menu appears: the long-pressed row's position on screen,
+ * and the finger's position (the menu grows out of that point).
+ */
+type Anchor = { y: number; height: number; pressX: number; pressY: number };
 
 export default function FileEntry({ name, type, size, modifiedMs, mime, onPress, onAction, isActionEnabled }: Props) {
     const styles = useThemedStyles(makeStyles);
@@ -116,10 +132,11 @@ export default function FileEntry({ name, type, size, modifiedMs, mime, onPress,
         modifiedMs !== undefined ? formatDate(modifiedMs) : null,
     ].filter(Boolean).join(" · ");
 
-    function openOptions() {
+    function openOptions(e: GestureResponderEvent) {
+        const { pageX, pageY } = e.nativeEvent;
         // Measure the row so the menu can open right next to it.
         rowRef.current?.measureInWindow((_x, y, _width, height) => {
-            setAnchor({ y, height });
+            setAnchor({ y, height, pressX: pageX, pressY: pageY });
             setMenuVisible(true);
         });
     }
@@ -134,9 +151,7 @@ export default function FileEntry({ name, type, size, modifiedMs, mime, onPress,
 
     function closeMenu(key: FileOptionKey | null) {
         pendingAction.current = key;
-        setMenuVisible(false);
-        // iOS reports the end of the close animation through onDismiss.
-        if (Platform.OS !== "ios") afterMenuClosed();
+        setMenuVisible(false); // the menu shrinks away, then calls afterMenuClosed()
     }
 
     return (
@@ -177,9 +192,10 @@ type OptionsProps = {
     /** The FileEntry that was long-pressed. */
     entry: Pick<Props, "name" | "type" | "size" | "modifiedMs" | "mime">;
     anchor: Anchor;
+    /** False starts the closing animation. */
     visible: boolean;
     onClose: () => void;
-    /** iOS: the close animation finished. */
+    /** The menu has shrunk away and its window is gone: safe to open another modal. */
     onDismiss: () => void;
     onAction: (key: FileOptionKey) => void;
     isActionEnabled: (key: FileOptionKey) => boolean;
@@ -211,6 +227,10 @@ const SCREEN_MARGIN = 16;
 
 // Long press on a FileEntry opens this small menu next to it (on the right).
 // The folder screen handles each option (see src/hooks/file-actions.tsx).
+//
+// Animation (Reanimated): the menu starts as a dot under the finger and springs
+// open into the card, its corners easing from round to 12; closing shrinks it
+// back into that point. With Reduce Motion on, it only fades.
 const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActionEnabled }: OptionsProps) => {
     const styles = useThemedStyles(makeStyles);
     const c = useColors();
@@ -234,12 +254,80 @@ const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActio
         onAction(option.key); // closes the menu, then runs the option
     }
 
-    return (
-        <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
-            {/* Tap outside the menu to close it. */}
-            <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close options" />
+    // --- Grow-from-a-dot animation -----------------------------------------
+    const reduceMotion = useReducedMotion();
+    /** 0 = a dot under the finger (or invisible), 1 = the full menu. */
+    const progress = useSharedValue(0);
+    /** The Modal stays up until the closing animation has finished. */
+    const [modalShown, setModalShown] = useState(true);
+    /** The finger's position inside the menu: the point it grows from. */
+    const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
 
-            <View style={[styles.moreOptions, { top }]}>
+    function onMenuLayout(e: LayoutChangeEvent) {
+        if (origin) return;
+        const { x, y, width, height } = e.nativeEvent.layout;
+        const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max);
+        setOrigin({ x: clamp(anchor.pressX - x, width), y: clamp(anchor.pressY - y, height) });
+    }
+
+    // Open once the origin is known; close when `visible` turns false.
+    useEffect(() => {
+        if (visible) {
+            if (!origin) return;
+            progress.value = reduceMotion
+                ? withTiming(1, { duration: 150 })
+                : withSpring(1, { damping: 18, stiffness: 260, mass: 0.7 });
+        } else {
+            progress.value = withTiming(0, { duration: reduceMotion ? 120 : 170, easing: Easing.in(Easing.cubic) }, (finished) => {
+                if (finished) scheduleOnRN(setModalShown, false);
+            });
+        }
+    }, [visible, origin, reduceMotion, progress]);
+
+    // Android has no Modal onDismiss: the window is gone once it's hidden.
+    useEffect(() => {
+        if (!modalShown && Platform.OS !== "ios") onDismiss();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- run once, when it hides
+    }, [modalShown]);
+
+    const backdropStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+    }));
+    const menuStyle = useAnimatedStyle(() => {
+        const p = progress.value;
+        if (reduceMotion) return { opacity: interpolate(p, [0, 1], [0, 1], Extrapolation.CLAMP) };
+        return {
+            // Visible as soon as it starts growing, so it reads as a dot, not a fade.
+            opacity: interpolate(p, [0, 0.12], [0, 1], Extrapolation.CLAMP),
+            // The spring overshoots slightly past 1 for a soft "pop".
+            transform: [{ scale: interpolate(p, [0, 1], [0.04, 1]) }],
+            borderRadius: interpolate(p, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP),
+        };
+    });
+
+    return (
+        <Modal
+            transparent
+            visible={modalShown}
+            animationType="none"
+            onRequestClose={onClose}
+            onDismiss={onDismiss}
+        >
+            {/* Tap outside the menu to close it. */}
+            <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+                <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close options" />
+            </Animated.View>
+
+            <Animated.View
+                onLayout={onMenuLayout}
+                style={[
+                    styles.moreOptions,
+                    { top },
+                    // Grow from the finger; until it's measured, stay invisible (progress is 0).
+                    origin && { transformOrigin: [origin.x, origin.y, 0] },
+                    menuStyle,
+                ]}
+            >
                 <Text style={styles.menuTitle} numberOfLines={1} ellipsizeMode="middle">{entry.name}</Text>
                 {options.map((option) => {
                     const enabled = isActionEnabled(option.key);
@@ -258,7 +346,7 @@ const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActio
                         </TouchableOpacity>
                     );
                 })}
-            </View>
+            </Animated.View>
         </Modal>
     );
 };

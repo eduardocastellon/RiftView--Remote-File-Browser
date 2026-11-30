@@ -1,18 +1,19 @@
 import { StyleSheet } from "react-native";
-import { Text } from "../components/themed";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 export default function ConnectionHistory(){
     return(
         <SafeAreaProvider>
             <SafeAreaView style={styles.content}>
-                <Text>This page will display the connection history</Text>
+                {/* <Text>This page will display the connection history</Text> */}
+                {/* This page serves as testing ground for new components */}
             </SafeAreaView>
         </SafeAreaProvider>
     );
 }
 const styles = StyleSheet.create({
     content: {
-        padding: 20,
+        flex: 1,
+        // padding: 20,
     },
 });

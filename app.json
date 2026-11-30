@@ -1,14 +1,13 @@
 {
   "expo": {
-    "name": "RiftView-Mobile-Client",
+    "name": "RiftView",
     "slug": "RiftView-Mobile-Client",
     "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "orientation": "default",
+    "icon": "./assets/images/riftview-icon.png",
     "scheme": "riftviewmobileclient",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "RiftView connects to your computer on the local network to browse and download your files.",
         "NSAppTransportSecurity": {
@@ -19,10 +18,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#6A6FC6",
+        "foregroundImage": "./assets/images/riftview-foreground-android.png",
+        "backgroundImage": "./assets/images/riftview-background.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.kunuhamuro.RiftViewMobileClient"
@@ -36,9 +34,17 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#7B88E2",
+          "ios": {
+            "image": "./assets/images/splash-gradient-logo.png",
+            "resizeMode": "cover",
+            "enableFullScreenImage_legacy": true
+          },
+          "android": {
+            "backgroundColor": "#7B88E2",
+            "image": "./assets/images/riftview-foreground-android.png",
+            "imageWidth": 200
+          }
         }
       ],
       "expo-secure-store",
@@ -67,7 +73,14 @@
           "supportsOpeningDocumentsInPlace": true
         }
       ],
-      "expo-video"
+      "expo-video",
+      "expo-libvlc-player",
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT_UP"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

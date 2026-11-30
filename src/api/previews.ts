@@ -73,6 +73,12 @@ function hostDir(deviceId: string): Directory {
   return dir;
 }
 
+/** The cache folder was emptied (Settings → Clear cache): forget what's in memory too. */
+export function forgetPreviewCache(): void {
+  hostDirs.clear();
+  metas.clear();
+}
+
 const baseName = (fileId: string, size: PreviewSize) => `${hashId(fileId)}-${size}`;
 
 // Metadata, read from disk once per file and size, then kept in memory.

@@ -68,14 +68,14 @@ export const lightColors: Colors = {
 };
 
 export const darkColors: Colors = {
-    background: "#000000",
+    background: "#2e2e2e",
     secondaryBackground: "#1C1C1E",
     surface: "#1C1C1E",
     surfaceBorder: "#38383A",
     text: "#FFFFFF",
     textSecondary: "#98989F",
     textTertiary: "#8E8E93",
-    separator: "#38383A",
+    separator: "#484848",
     hairline: "#2C2C2E",
     tint: "#0A84FF",
     destructive: "#FF453A",

@@ -2,20 +2,34 @@
 import "react-native-get-random-values";
 
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import * as ScreenOrientation from "expo-screen-orientation";
 import { useMemo } from "react";
+import { StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { enforceCacheCap } from "../api/cache";
 import { AppLockProvider } from "../hooks/app-lock";
 import { FontSizeProvider } from "../hooks/font-size";
 import { HiddenFilesProvider } from "../hooks/hidden-files";
 import { ThemePreferenceProvider } from "../hooks/theme";
 import { useColors, useIsDark } from "../theme/colors";
 
+// The app is portrait. Landscape is allowed in the app config only so the video
+// player's fullscreen can turn the phone (components/preview/videoPlayer.tsx).
+ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+
+// Trim the cache to its cap (1 GB) once the app has started (api/cache.ts).
+setTimeout(() => enforceCacheCap(), 5000);
+
 export default function RootLayout() {
   return (
-    <ThemePreferenceProvider>
-      <NavigationTheme>
-        <AppStack />
-      </NavigationTheme>
-    </ThemePreferenceProvider>
+    // Gesture Handler gestures (e.g. components/slider.tsx) only work inside this.
+    <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+      <ThemePreferenceProvider>
+        <NavigationTheme>
+          <AppStack />
+        </NavigationTheme>
+      </ThemePreferenceProvider>
+    </GestureHandlerRootView>
   );
 }
 

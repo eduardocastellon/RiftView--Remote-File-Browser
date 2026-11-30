@@ -11,6 +11,7 @@
 
 import { Directory, File, Paths } from "expo-file-system";
 import type { HostRecord } from "../../data/hosts";
+import { enforceCacheCap } from "./cache";
 import {
   downloadKey,
   getDownloadRecord,
@@ -186,5 +187,8 @@ export async function downloadForOpening(
   const dir = new Directory(openedDirectory(), opts.fileId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80));
   if (dir.exists) dir.delete();
   dir.create({ intermediates: true, idempotent: true });
-  return runDownload({ ...opts, destDir: dir });
+  const uri = await runDownload({ ...opts, destDir: dir });
+  // Keep the cache under its cap (1 GB): older opened files and previews go first.
+  enforceCacheCap(dir.uri);
+  return uri;
 }
