@@ -460,8 +460,7 @@ export default function FilePreview() {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
     page: {
-        flex: 1,
-        backgroundColor: c.background,
+        flex: 1, // see-through: the screen's gradient shows behind the preview
     },
     darkPage: {
         backgroundColor: "black",
@@ -472,7 +471,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         alignItems: "center",
         gap: 14,
         padding: 24,
-        backgroundColor: c.background,
     },
     muted: {
         color: c.textSecondary,

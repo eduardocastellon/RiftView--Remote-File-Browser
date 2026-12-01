@@ -6,12 +6,14 @@
 import { Stack } from "expo-router";
 import { View } from "react-native";
 import BrowseBar from "../../../components/browseBar";
+import { useColors } from "../../../theme/colors";
 
 export default function BrowseLayout() {
+    const c = useColors();
     return (
         <View style={{ flex: 1 }}>
             {/* No header back button: the bottom bar handles back / forward. */}
-            <Stack screenOptions={{ headerBackVisible: false }} />
+            <Stack screenOptions={{ headerBackVisible: false, contentStyle: { backgroundImage: c.backgroundGradient } }} />
             <BrowseBar />
         </View>
     );

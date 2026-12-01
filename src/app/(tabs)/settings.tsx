@@ -12,6 +12,7 @@ import { font_size_levels } from "../../../vars";
 import { CACHE_CAP, cacheUsage, clearCache } from "../../api/cache";
 import { forgetAllHosts } from "../../api/devices";
 import { formatBytes } from "../../components/fileEntry";
+import { useTabBarSpace } from "../../components/floatingTabBar";
 import { useAppLock } from "../../hooks/app-lock";
 import { useFontSize, useFontSizeSetting } from "../../hooks/font-size";
 import { useThemePreference } from "../../hooks/theme";
@@ -50,6 +51,7 @@ export default function Settings(){
     // Snaps to 4 positions (0-3), matching small / regular / large / xlarge
     // in vars.ts. Changing it resizes text across the app and is saved.
     const font_size = useFontSize();
+    const tabBarSpace = useTabBarSpace();
     const { level, setLevel } = useFontSizeSetting();
     const textSize = font_size_levels.indexOf(level);
     const textSizeDisplay: string = textSize === 0 ? "small" : textSize === 1 ? "regular" : textSize === 2 ? "large" : textSize === 3 ? "extra large" : "Error";
@@ -85,8 +87,9 @@ export default function Settings(){
 
     return(
         <SafeAreaProvider>
-            <SafeAreaView style={styles.screen}>
-                <ScrollView contentContainerStyle={styles.content}>
+            {/* No bottom edge: the page scrolls under the floating tab bar. */}
+            <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
+                <ScrollView contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]}>
                 {/* appearance */}
                 <View style={styles.section}>
                     <Text style={[styles.header, { fontSize: font_size }]}>Appearance</Text>
@@ -191,7 +194,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     // would be capped at the screen height and have nothing to scroll.
     content: {
         padding: 20,
-        paddingBottom: 70,
         flexDirection: "column",
         gap: 25,
     },

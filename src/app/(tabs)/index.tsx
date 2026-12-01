@@ -6,15 +6,17 @@ import DeviceEntry from "@/components/deviceEntry";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, ScrollView, StyleSheet, TouchableOpacity } from "react-native";
-import { Text } from "../../components/themed";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { hostDisplayName, listHosts, type HostRecord } from "../../../data/hosts";
+import { hostDeviceType, hostDisplayName, listHosts, type HostRecord } from "../../../data/hosts";
+import { useTabBarSpace } from "../../components/floatingTabBar";
+import { Text } from "../../components/themed";
 import { useFontSize } from "../../hooks/font-size";
 import { useThemedStyles, type Colors } from "../../theme/colors";
 
 export default function Index() {
     const styles = useThemedStyles(makeStyles);
   const font_size = useFontSize();
+  const tabBarSpace = useTabBarSpace();
   // Get list of saved devices
   const [deviceList, setDeviceList] = useState<HostRecord[]>([]);
 
@@ -29,14 +31,17 @@ export default function Index() {
     <SafeAreaProvider>
       {deviceList.length > 0 ? (
         // if there are devices, show
-        <SafeAreaView style={styles.container}>
-          <ScrollView contentContainerStyle={styles.list}>
+        // No bottom edge: the list scrolls under the floating tab bar.
+        <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+          <ScrollView contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace }]}>
             {deviceList.map((host) => (
               <DeviceEntry
                 key={host.deviceId}
                 name={hostDisplayName(host)}
                 address={`${host.address}:${host.port}`}
+                deviceType={hostDeviceType(host)}
                 onPress={() => router.push({ pathname: "/session/browse", params: { id: host.deviceId } })}
+                onLongPress={() => router.push({ pathname: "/deviceDetails", params: { id: host.deviceId } })}
               />
             ))}
           </ScrollView>
@@ -45,8 +50,8 @@ export default function Index() {
         // if no devices, show
         <SafeAreaView style={styles.noDeviceContainer}>
           <Image source={require("../../../assets/icons/nodevicesfound.png")} style={styles.noDeviceImg}/>
-          <Text style={{fontSize: font_size, textAlign: "center"}}>It looks like you don't have any machines yet :/</Text>
-          <Text style={{fontSize: font_size, marginTop: -15}}>Add one?</Text>
+          <Text style={{fontSize: font_size, textAlign: "center"}}>No devices found.</Text>
+          <Text style={{fontSize: font_size, marginTop: -15}}>Let's add one</Text>
           <TouchableOpacity onPress={() => router.push("/addDevice")}>
             <Image source={require("../../../assets/icons/add.png")} style={styles.addDevice}/>
           </TouchableOpacity>
@@ -80,8 +85,8 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     tintColor: c.text,
   },
   addDevice: {
-    width: 60,
-    height: 60,
+    width: 50,
+    height: 50,
     tintColor: c.text,
   }
 });

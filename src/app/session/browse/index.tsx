@@ -20,15 +20,14 @@
 
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, RefreshControl, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Text } from "../../../components/themed";
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, TouchableOpacity, View } from "react-native";
 import { hostDisplayName, type HostRecord } from "../../../../data/hosts";
 import { DeviceRemovedError } from "../../../api/auth";
 import { ApiError, ConnectionError, isAborted } from "../../../api/client";
-import { forgetHost } from "../../../api/devices";
 import { listFolder, PAGE_SIZE, type FileEntry as Entry, type Share } from "../../../api/files";
 import { useBrowseBarInset } from "../../../components/browseBar";
 import FileEntry, { type FileOptionKey } from "../../../components/fileEntry";
+import { Text } from "../../../components/themed";
 import { useFileActions } from "../../../hooks/file-actions";
 import { useFolderChanged } from "../../../hooks/folder-events";
 import { useFontSize } from "../../../hooks/font-size";
@@ -291,40 +290,14 @@ export default function FileBrowser() {
         }
     }
 
-    function confirmForget() {
-        if (!host) return;
-        Alert.alert(
-            `Forget ${hostDisplayName(host)}?`,
-            "This phone's key for the host is deleted. You'll need a new code from the host to pair again.",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Forget",
-                    style: "destructive",
-                    onPress: async () => {
-                        await forgetHost(host);
-                        router.dismissTo("/");
-                    },
-                },
-            ],
-        );
-    }
-
     const header = (
         <View style={styles.pathBar}>
             <Text style={styles.pathText} numberOfLines={1} ellipsizeMode="head">
                 {isShareList
-                    ? host ? `${host.address}:${host.port}` : " "
-                    : path}
+                    ? "Shares (Home)" : path}
             </Text>
         </View>
     );
-
-    const forgetButton = host && (isShareList || error?.removed) ? (
-        <TouchableOpacity style={styles.forget} onPress={confirmForget}>
-            <Text style={[styles.destructive, { fontSize: font_size }]}>Forget this host</Text>
-        </TouchableOpacity>
-    ) : null;
 
     if (loading) {
         return (
@@ -343,7 +316,6 @@ export default function FileBrowser() {
                         <Text style={styles.buttonText}>Try again</Text>
                     </TouchableOpacity>
                 )}
-                {forgetButton}
             </View>
         );
     }
@@ -388,7 +360,6 @@ export default function FileBrowser() {
                                 : `${total} ${total === 1 ? "item" : "items"}`}
                         </Text>
                     )}
-                    {forgetButton}
                 </View>
             }
             onEndReached={loadMore}
@@ -407,8 +378,7 @@ export default function FileBrowser() {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
     list: {
-        flex: 1,
-        backgroundColor: c.background,
+        flex: 1, // see-through: the screen's gradient shows behind the rows
     },
     center: {
         flex: 1,
@@ -416,7 +386,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         alignItems: "center",
         gap: 16,
         padding: 20,
-        backgroundColor: c.background,
     },
     pathBar: {
         paddingHorizontal: 16,
@@ -452,11 +421,5 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     },
     buttonText: {
         color: c.buttonText,
-    },
-    forget: {
-        paddingVertical: 8,
-    },
-    destructive: {
-        color: c.destructive,
     },
 });

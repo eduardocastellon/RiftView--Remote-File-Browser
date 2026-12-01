@@ -41,6 +41,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         gap: 20,
         padding: 20,
         backgroundColor: c.background,
+        backgroundImage: c.backgroundGradient,
     },
     title: {
         fontWeight: "bold",

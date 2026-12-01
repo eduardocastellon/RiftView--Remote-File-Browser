@@ -237,6 +237,8 @@ export async function pairWithHost(opts: {
     port,
     pin: seenPin,
     hostName: null,
+    hostOs: null,
+    hostArch: null,
     alias: opts.alias?.trim() || null,
     pairedAtMs: Date.now(),
     lastConnectedAtMs: null,
@@ -244,14 +246,16 @@ export async function pairWithHost(opts: {
   await saveHost(record, toBase64(seed));
   seed.fill(0);
 
-  // §8 log in, and fetch the host's name for display. Pairing already
+  // §8 log in, and fetch the host's name and type for display. Pairing already
   // succeeded, so a failure here doesn't undo it.
   onProgress?.({ stage: "logging_in" });
   try {
     await login(record);
     const info = await getHostInfo(record);
     record.hostName = info.name;
-    await updateHost(deviceId, { hostName: info.name });
+    record.hostOs = info.os;
+    record.hostArch = info.arch;
+    await updateHost(deviceId, { hostName: info.name, hostOs: info.os, hostArch: info.arch });
   } catch {
     // Shown as offline/unnamed until the next successful connection.
   }

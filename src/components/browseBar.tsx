@@ -261,6 +261,11 @@ export default function BrowseBar() {
             borderRadius: interpolate(p, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP),
         };
     });
+    /** The glass inside follows the menu's corners as it grows. */
+    const menuGlassStyle = useAnimatedStyle(() => {
+        if (reduceMotion) return { borderRadius: 12 };
+        return { borderRadius: interpolate(menuProgress.value, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP) };
+    });
 
     function fromMenu(action: () => void) {
         return () => {
@@ -312,6 +317,16 @@ export default function BrowseBar() {
                         menuStyle,
                     ]}
                 >
+                    {/* Frosted glass, like the bar: clipped to the menu's (animated)
+                        corners here, so the outer view can keep its shadow. */}
+                    <Animated.View style={[styles.menuGlass, menuGlassStyle]}>
+                    <BlurView
+                        blurType={isDark ? "systemThinMaterialDark" : "systemThinMaterialLight"}
+                        blurAmount={20}
+                        reducedTransparencyFallbackColor={c.surface}
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <View pointerEvents="none" style={styles.glassTint} />
                     {/* Terminal - Opens a terinal window: NOT FUNCTION AS OF NOW. DO NOT MAKE FUNCTIONAL */}
                     <MenuItem
                         label="Terminal"
@@ -381,6 +396,7 @@ export default function BrowseBar() {
                         onPress={fromMenu(endConnection)}
                         destructive
                     />
+                    </Animated.View>
                 </Animated.View>
             )}
 
@@ -422,18 +438,18 @@ export default function BrowseBar() {
 
             {/* Frosted glass: the folder list shows through, blurred. The outer
                 View carries the position and shadow (BlurView clips its contents,
-                which would cut the shadow off on iOS). */}
+                which would cut the shadow off). */}
             <View style={[styles.bar, { bottom: barBottom }]} onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}>
                 <BlurView
                     blurType={isDark ? "systemThinMaterialDark" : "systemThinMaterialLight"}
-                    blurAmount={10}
+                    blurAmount={20}
                     reducedTransparencyFallbackColor={c.surface}
                     style={styles.barGlass}
                 >
                 {/* Tint over the blur: black in dark mode, white in light mode.
                     (BlurView's overlayColor sits behind the blur on iOS and
                     turns solid, so it's a layer of its own here.) */}
-                <View pointerEvents="none" style={styles.barTint} />
+                <View pointerEvents="none" style={styles.glassTint} />
                 {searchOpen ? (
                     <>
                         <SearchIcon size={iconSize - 4} color={c.tint} />
@@ -501,9 +517,11 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         left: 16,
         right: 16,
         height: BROWSE_BAR_HEIGHT,
-        borderRadius: 16,
-        ...shadow,
-        elevation: 0, // Android draws elevation shadows as a solid shape behind the glass
+        borderRadius: 1600,
+        // boxShadow, not shadow*/elevation: its shape comes from the rounded
+        // box, so it needs no background (the glass has none) and isn't drawn
+        // underneath, where it would darken the glass.
+        boxShadow: "0 4px 20px rgba(0, 0, 0, 0.12)",
     },
     barGlass: {
         flex: 1,
@@ -520,7 +538,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     iconButton: {
         padding: 8,
     },
-    barTint: {
+    glassTint: {
         ...StyleSheet.absoluteFill,
         backgroundColor: c.glassTint,
     },
@@ -532,12 +550,15 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         position: "absolute",
         right: 16,
         minWidth: 200,
-        paddingVertical: 6,
-        backgroundColor: c.surface,
         borderRadius: 12,
+        // boxShadow: no background needed (the glass has none), not drawn under it.
+        boxShadow: "0 4px 20px rgba(0, 0, 0, 0.12)",
+    },
+    menuGlass: {
+        paddingVertical: 6,
+        overflow: "hidden", // round the blur's corners
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: c.surfaceBorder,
-        ...shadow,
     },
     menuItem: {
         flexDirection: "row",

@@ -6,6 +6,8 @@ import {
     type ColorValue,
     type ImageSourcePropType,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { floatingTabBarOptions, TabBarGlass } from "../../components/floatingTabBar";
 import { useColors } from "../../theme/colors";
 
 // Open on the center "Devices" tab even though Settings is listed first.
@@ -18,6 +20,7 @@ function TabIcon({ source, color }: { source: ImageSourcePropType; color: ColorV
 export default function TabLayout() {
   const { width } = useWindowDimensions();
   const c = useColors();
+  const insets = useSafeAreaInsets();
 
   return (
     <Tabs
@@ -25,6 +28,10 @@ export default function TabLayout() {
       backBehavior="initialRoute"
       screenOptions={{
         tabBarActiveTintColor: c.tint,
+        // A frosted glass pill floating above the bottom (components/floatingTabBar.tsx).
+        ...floatingTabBarOptions(insets),
+        tabBarBackground: () => <TabBarGlass />,
+        sceneStyle: { backgroundImage: c.backgroundGradient },
         // Full-width push between tabs, direction based on tab order.
         // `progress` is -1 for tabs left of the active one, 0 for the active
         // tab, and 1 for tabs to its right. So switching to Settings (left)

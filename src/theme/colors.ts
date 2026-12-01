@@ -11,8 +11,10 @@ import { useMemo } from "react";
 import { useColorScheme } from "react-native";
 
 export type Colors = {
-    /** Screen background. */
+    /** Screen background: solid, and the top of backgroundGradient (headers use it). */
     background: string;
+    /** Every page's background, top of the screen to the bottom (CSS gradient for backgroundImage). */
+    backgroundGradient: string;
     /** Grouped / secondary background: path bars, placeholders, table headers. */
     secondaryBackground: string;
     /** Floating surfaces: menus, sheets, the bottom bar, dialogs. */
@@ -27,7 +29,7 @@ export type Colors = {
     separator: string;
     /** Faint lines and tracks (progress bars, table grid). */
     hairline: string;
-    /** See-through tint over frosted glass (the browse bar). */
+    /** See-through tint over frosted glass (the browse bar). Higher alpha = more solid. */
     glassTint: string;
     tint: string;
     destructive: string;
@@ -48,6 +50,7 @@ export type Colors = {
 
 export const lightColors: Colors = {
     background: "#FFFFFF",
+    backgroundGradient: "linear-gradient(to bottom, #FFFFFF, #F2F2F7)",
     secondaryBackground: "#F2F2F7",
     surface: "#FFFFFF",
     surfaceBorder: "transparent",
@@ -57,7 +60,7 @@ export const lightColors: Colors = {
     separator: "#C7C7CC",
     hairline: "#E5E5EA",
     glassTint: "rgba(255, 255, 255, 0.4)",
-    tint: "#007AFF",
+    tint: "#2673ef", // old tint: 007AFF
     destructive: "#D70015",
     disabled: "#C7C7CC",
     button: "#252525",
@@ -72,6 +75,7 @@ export const lightColors: Colors = {
 
 export const darkColors: Colors = {
     background: "#2e2e2e",
+    backgroundGradient: "linear-gradient(to bottom, #2e2e2e, #1c1c1c)",
     secondaryBackground: "#1C1C1E",
     surface: "#1C1C1E",
     surfaceBorder: "#38383A",
@@ -80,8 +84,8 @@ export const darkColors: Colors = {
     textTertiary: "#8E8E93",
     separator: "#484848",
     hairline: "#2C2C2E",
-    glassTint: "rgba(0, 0, 0, 0.4)",
-    tint: "#0A84FF",
+    glassTint: "rgba(26, 26, 26, 0.4)",
+    tint: "#9fc4ff", // old tint: #0A84FF
     destructive: "#FF453A",
     disabled: "#48484A",
     button: "#F2F2F7",

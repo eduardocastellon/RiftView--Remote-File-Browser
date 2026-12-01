@@ -23,11 +23,13 @@ import { FileActionsProvider } from "../../hooks/file-actions";
 import { SessionHistoryProvider } from "../../hooks/session-history";
 import { SessionInfoProvider } from "../../hooks/session-info";
 import { TransfersProvider } from "../../hooks/transfers";
+import { useColors } from "../../theme/colors";
 
 export default function SessionLayout() {
     const params = useGlobalSearchParams<{ id: string }>();
     // The host is fixed for the whole session: read it once on entry.
     const [deviceId] = useState(() => params.id);
+    const c = useColors();
 
     // Live folder updates for the whole session; then, when the user leaves,
     // close that connection and end the session on the host.
@@ -49,7 +51,7 @@ export default function SessionLayout() {
             <SessionInfoProvider deviceId={deviceId}>
                 <TransfersProvider>
                     <FileActionsProvider>
-                        <Stack>
+                        <Stack screenOptions={{ contentStyle: { backgroundImage: c.backgroundGradient } }}>
                             {/* Folders: their own stack, headers and bottom bar. */}
                             <Stack.Screen name="browse" options={{ headerShown: false }} />
                             {/* Preview: covers the browse layout (so no bar); back button + swipe return. */}

@@ -5,7 +5,7 @@
 import Constants from "expo-constants";
 import { getSeed, updateHost, type HostRecord } from "../../data/hosts";
 import { ApiError, requestJson, type Connection, type Method, type RequestOpts } from "./client";
-import { authChallengePath, authSessionPath } from "./paths";
+import { authChallengePath, authSessionPath, hostInfoPath } from "./paths";
 import { fromBase64, signLogin, toBase64 } from "./protocol";
 
 /** The host no longer trusts this phone (revoked or unknown): offer to pair again. */
@@ -63,12 +63,24 @@ async function doLogin(host: HostRecord): Promise<string> {
       expiresAtMs: Date.now() + (data.expires_in_secs - 60) * 1000,
     });
     await updateHost(host.deviceId, { lastConnectedAtMs: Date.now() });
+    refreshHostInfo(host, data.token);
     return data.token;
   } catch (e) {
     // A fresh challenge with a correct signature still refused = removed from host.
     if (e instanceof ApiError && e.status === 401) throw new DeviceRemovedError();
     throw e;
   }
+}
+
+/**
+ * Keeps the host's name, OS and architecture current (and fills them in for
+ * hosts paired before they were stored). In the background: a failure only
+ * means the old values stay until the next login.
+ */
+function refreshHostInfo(host: HostRecord, token: string): void {
+  requestJson<{ name: string; os: string; arch: string; version: string }>(connectionOf(host), "GET", hostInfoPath, { token })
+    .then(({ data }) => updateHost(host.deviceId, { hostName: data.name, hostOs: data.os, hostArch: data.arch }))
+    .catch(() => {});
 }
 
 /** A valid session token for the host, logging in if needed. */

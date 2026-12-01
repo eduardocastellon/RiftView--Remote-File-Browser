@@ -1,3 +1,4 @@
+import { BlurView } from "@sbaiahmed1/react-native-blur";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
     Image,
@@ -23,10 +24,10 @@ import Animated, {
     withSpring,
     withTiming,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 import { useFontSize } from "../hooks/font-size";
-import { useColors, useThemedStyles, type Colors } from "../theme/colors";
+import { useColors, useIsDark, useThemedStyles, type Colors } from "../theme/colors";
 import {
     ArrowDownToLineIcon,
     CopyIcon,
@@ -171,6 +172,8 @@ export default function FileEntry({ name, type, size, modifiedMs, mime, onPress,
                 </View>
                 {type === "directory" && <Text style={[styles.chevron, { fontSize: font_size + 6 }]}>›</Text>}
             </TouchableOpacity>
+            {/* Line under the row: solid on the left, fading out to the right. */}
+            <View style={styles.separator} />
             </View>
 
             {anchor && onAction && (
@@ -234,6 +237,7 @@ const SCREEN_MARGIN = 16;
 const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActionEnabled }: OptionsProps) => {
     const styles = useThemedStyles(makeStyles);
     const c = useColors();
+    const isDark = useIsDark();
     const font_size = useFontSize();
     const insets = useSafeAreaInsets();
     const { height: screenHeight } = useWindowDimensions();
@@ -304,6 +308,11 @@ const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActio
             borderRadius: interpolate(p, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP),
         };
     });
+    /** The glass inside follows the menu's corners as it grows. */
+    const glassStyle = useAnimatedStyle(() => {
+        if (reduceMotion) return { borderRadius: 12 };
+        return { borderRadius: interpolate(progress.value, [0, 0.7, 1], [200, 36, 12], Extrapolation.CLAMP) };
+    });
 
     return (
         <Modal
@@ -328,6 +337,16 @@ const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActio
                     menuStyle,
                 ]}
             >
+                {/* Frosted glass, like the browse bar: clipped to the menu's (animated)
+                    corners here, so the outer view can keep its shadow. */}
+                <Animated.View style={[styles.menuGlass, glassStyle]}>
+                <BlurView
+                    blurType={isDark ? "systemThinMaterialDark" : "systemThinMaterialLight"}
+                    blurAmount={20}
+                    reducedTransparencyFallbackColor={c.surface}
+                    style={StyleSheet.absoluteFill}
+                />
+                <View pointerEvents="none" style={styles.glassTint} />
                 <Text style={styles.menuTitle} numberOfLines={1} ellipsizeMode="middle">{entry.name}</Text>
                 {options.map((option) => {
                     const enabled = isActionEnabled(option.key);
@@ -346,6 +365,7 @@ const Options = ({ entry, anchor, visible, onClose, onDismiss, onAction, isActio
                         </TouchableOpacity>
                     );
                 })}
+                </Animated.View>
             </Animated.View>
         </Modal>
     );
@@ -358,8 +378,12 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         gap: 12,
         paddingVertical: 10,
         paddingHorizontal: 16,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: c.separator,
+    },
+    separator: {
+        height: StyleSheet.hairlineWidth,
+        // Fades in over the first 15% on the left, then out to the right. The
+        // ends are the same colour at alpha 00, so it fades instead of greying.
+        backgroundImage: `linear-gradient(to right, ${c.separator}00, ${c.separator} 15%, ${c.separator}00)`,
     },
     icon: {
         width: 32,
@@ -392,15 +416,20 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         right: SCREEN_MARGIN,
         minWidth: 200,
         maxWidth: "70%",
+        borderRadius: 12,
+        // boxShadow: no background needed (the glass has none), not drawn under it.
+        boxShadow: "0 4px 24px rgba(0, 0, 0, 0.15)",
+    },
+    menuGlass: {
         flexDirection: "column",
         paddingVertical: 6,
-        backgroundColor: c.surface,
-        borderRadius: 12,
-        shadowColor: c.shadow,
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: 8, // Android shadow
+        overflow: "hidden", // round the blur's corners
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: c.surfaceBorder,
+    },
+    glassTint: {
+        ...StyleSheet.absoluteFill,
+        backgroundColor: c.glassTint,
     },
     menuTitle: {
         color: c.textSecondary,

@@ -17,6 +17,11 @@ export type HostRecord = {
   pin: string;
   /** Name the host reports (GET /api/host), e.g. "Lalos-MacBook". */
   hostName: string | null;
+  /** Operating system the host reports (GET /api/host), e.g. "macos", "windows", "linux".
+   *  What kind of machine this is, for DeviceEntry. Null until first fetched. */
+  hostOs: string | null;
+  /** CPU architecture the host reports (GET /api/host), e.g. "aarch64", "x86_64". */
+  hostArch: string | null;
   /** Name the user gave this host in the app, if any. */
   alias: string | null;
   pairedAtMs: number;
@@ -29,6 +34,14 @@ const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
+export type HostDeviceType = "desktop" | "mobile";
+
+/** What kind of machine the host is, from the OS it reports. Unknown (or not yet fetched) = "desktop". */
+export function hostDeviceType(h: HostRecord): HostDeviceType {
+  const os = h.hostOs?.toLowerCase() ?? "";
+  return os === "ios" || os === "ipados" || os === "android" ? "mobile" : "desktop";
+}
+
 /** Display name for lists: the user's alias, else the host's own name, else its address. */
 export const hostDisplayName = (h: HostRecord) => h.alias || h.hostName || h.address;
 
@@ -36,7 +49,9 @@ export async function listHosts(): Promise<HostRecord[]> {
   const raw = await Storage.getItem(HOSTS_KEY);
   if (!raw) return [];
   try {
-    return JSON.parse(raw) as HostRecord[];
+    // Records saved before hostOs/hostArch existed lack them: null until the
+    // next login fills them in (api/auth.ts).
+    return (JSON.parse(raw) as HostRecord[]).map((h) => ({ ...h, hostOs: h.hostOs ?? null, hostArch: h.hostArch ?? null }));
   } catch {
     return [];
   }

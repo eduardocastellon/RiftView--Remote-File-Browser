@@ -53,7 +53,7 @@ function AppStack() {
     <FontSizeProvider>
     <AppLockProvider>
     <HiddenFilesProvider>
-    <Stack>
+    <Stack screenOptions={{ contentStyle: { backgroundImage: c.backgroundGradient } }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
         name="addDevice"
@@ -64,6 +64,11 @@ function AppStack() {
           title: "Connect to a machine",
           contentStyle: { backgroundColor: c.background },
         }}
+      />
+      <Stack.Screen
+        // Long press on a device in the Devices tab: its details and "Forget".
+        name="deviceDetails"
+        options={{ presentation: "modal", title: "Device Details" }}
       />
       <Stack.Screen
         name="connectionHistory"
