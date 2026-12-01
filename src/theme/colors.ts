@@ -27,6 +27,8 @@ export type Colors = {
     separator: string;
     /** Faint lines and tracks (progress bars, table grid). */
     hairline: string;
+    /** See-through tint over frosted glass (the browse bar). */
+    glassTint: string;
     tint: string;
     destructive: string;
     disabled: string;
@@ -54,6 +56,7 @@ export const lightColors: Colors = {
     textTertiary: "#8E8E93",
     separator: "#C7C7CC",
     hairline: "#E5E5EA",
+    glassTint: "rgba(255, 255, 255, 0.4)",
     tint: "#007AFF",
     destructive: "#D70015",
     disabled: "#C7C7CC",
@@ -77,6 +80,7 @@ export const darkColors: Colors = {
     textTertiary: "#8E8E93",
     separator: "#484848",
     hairline: "#2C2C2E",
+    glassTint: "rgba(0, 0, 0, 0.4)",
     tint: "#0A84FF",
     destructive: "#FF453A",
     disabled: "#48484A",

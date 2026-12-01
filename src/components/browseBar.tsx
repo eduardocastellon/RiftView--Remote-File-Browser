@@ -13,6 +13,7 @@
 // Above the bar, strips appear while moving an item ("Move here") and while
 // transfers run (tap for the Transfers panel).
 
+import { BlurView } from "@sbaiahmed1/react-native-blur";
 import { useEffect, useState, type ReactNode } from "react";
 import {
     Alert,
@@ -41,7 +42,7 @@ import { useFontSize } from "../hooks/font-size";
 import { useHiddenFiles } from "../hooks/hidden-files";
 import { useSessionHistory } from "../hooks/session-history";
 import { useTransfers } from "../hooks/transfers";
-import { useColors, useThemedStyles, type Colors } from "../theme/colors";
+import { useColors, useIsDark, useThemedStyles, type Colors } from "../theme/colors";
 import {
     ArrowDownToLineIcon,
     ArrowUpFromLineIcon,
@@ -56,6 +57,7 @@ import {
     SearchIcon,
     SquareCheckIcon,
     SquareIcon,
+    TerminalIcon,
     XIcon,
 } from "./icons";
 import { Text, TextInput } from "./themed";
@@ -177,6 +179,7 @@ const STRIP_GAP = 8;
 export default function BrowseBar() {
     const styles = useThemedStyles(makeStyles);
     const c = useColors();
+    const isDark = useIsDark();
     const insets = useSafeAreaInsets();
     const keyboardHeight = useKeyboardHeight();
     const font_size = useFontSize();
@@ -309,6 +312,13 @@ export default function BrowseBar() {
                         menuStyle,
                     ]}
                 >
+                    {/* Terminal - Opens a terinal window: NOT FUNCTION AS OF NOW. DO NOT MAKE FUNCTIONAL */}
+                    <MenuItem
+                        label="Terminal"
+                        icon={<TerminalIcon size={iconSize - 4} color={actions.canCreateFolderHere ? c.text : c.disabled} />}
+                        onPress={()=>console.log("terminal button pressed")}/>
+                    <View style={styles.menuDivider} />
+
                     {/* New folder: asks for a name; no name = cancelled. */}
                     <MenuItem
                         label="New Folder"
@@ -410,10 +420,23 @@ export default function BrowseBar() {
                 </View>
             )}
 
+            {/* Frosted glass: the folder list shows through, blurred. The outer
+                View carries the position and shadow (BlurView clips its contents,
+                which would cut the shadow off on iOS). */}
             <View style={[styles.bar, { bottom: barBottom }]} onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}>
+                <BlurView
+                    blurType={isDark ? "systemThinMaterialDark" : "systemThinMaterialLight"}
+                    blurAmount={10}
+                    reducedTransparencyFallbackColor={c.surface}
+                    style={styles.barGlass}
+                >
+                {/* Tint over the blur: black in dark mode, white in light mode.
+                    (BlurView's overlayColor sits behind the blur on iOS and
+                    turns solid, so it's a layer of its own here.) */}
+                <View pointerEvents="none" style={styles.barTint} />
                 {searchOpen ? (
                     <>
-                        <SearchIcon size={iconSize - 4} color={c.textTertiary} />
+                        <SearchIcon size={iconSize - 4} color={c.tint} />
                         <TextInput
                             style={[styles.searchInput, { fontSize: font_size }]}
                             value={searchQuery}
@@ -427,19 +450,20 @@ export default function BrowseBar() {
                             onSubmitEditing={() => Keyboard.dismiss()}
                             accessibilityLabel="Search this folder"
                         />
-                        <IconButton label="Close search" onPress={endSearch}>
+                        <IconButton key="close-search" label="Close search" onPress={endSearch}>
                             <XIcon size={iconSize} color={c.tint} />
                         </IconButton>
                     </>
                 ) : (
                     <>
+                        
                         <IconButton label="Back" onPress={goBack} disabled={!canGoBack}>
                             <ChevronLeftIcon size={iconSize} color={canGoBack ? c.tint : c.disabled} />
                         </IconButton>
                         <IconButton label="Forward" onPress={goForward} disabled={!canGoForward}>
                             <ChevronRightIcon size={iconSize} color={canGoForward ? c.tint : c.disabled} />
                         </IconButton>
-                        <IconButton label="Search" onPress={startSearch}>
+                        <IconButton key="search" label="Search" onPress={startSearch}>
                             <SearchIcon size={iconSize} color={c.tint} />
                         </IconButton>
                         {/* Measured: the menu grows out of this button. */}
@@ -455,6 +479,7 @@ export default function BrowseBar() {
                         </View>
                     </>
                 )}
+                </BlurView>
             </View>
 
             <TransfersPanel visible={transfersOpen} onClose={() => setTransfersOpen(false)} />
@@ -476,19 +501,28 @@ const makeStyles = (c: Colors) => StyleSheet.create({
         left: 16,
         right: 16,
         height: BROWSE_BAR_HEIGHT,
+        borderRadius: 16,
+        ...shadow,
+        elevation: 0, // Android draws elevation shadows as a solid shape behind the glass
+    },
+    barGlass: {
+        flex: 1,
         flexDirection: "row",
         justifyContent: "space-around",
         alignItems: "center",
         gap: 8,
         paddingHorizontal: 12,
-        backgroundColor: c.surface,
-        borderRadius: 16,
+        borderRadius: 1600,
+        overflow: "hidden", // round the blur's corners
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: c.surfaceBorder,
-        ...shadow,
     },
     iconButton: {
         padding: 8,
+    },
+    barTint: {
+        ...StyleSheet.absoluteFill,
+        backgroundColor: c.glassTint,
     },
     searchInput: {
         flex: 1,

@@ -159,3 +159,7 @@ export const ClipboardCheckIcon = (p: IconProps) => (
         <Path d="m9 14 2 2 4-4" />
     </Icon>
 );
+
+export const TerminalIcon = (p: IconProps) => (
+    <Icon {...p}><Path d="M12 19h8" /><Path d="m4 17 6-6-6-6" /></Icon>
+);
